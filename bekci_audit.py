@@ -485,7 +485,7 @@ def render_svg(numbers):
         'font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="14">' % (width, height, width, height),
         '<rect width="100%" height="100%" rx="10" fill="#0f1720"/>',
         '<text x="24" y="38" fill="#e6edf3" font-size="18" font-weight="700">Bekci audit</text>',
-        '<text x="24" y="60" fill="#8b98a5">last %d days · Claude Code + Codex</text>' % numbers["days"],
+        '<text x="24" y="60" fill="#8b98a5">last %d day%s · Claude Code + Codex</text>' % (numbers["days"], "" if numbers["days"] == 1 else "s"),
     ]
     y = top
     for key, label, indent in CARD_FIELDS:
@@ -503,7 +503,7 @@ def render_svg(numbers):
 def render_text(report):
     n = card_numbers(report)
     p, s, r = report["permissions"], report["setup"], report["replay"]
-    out = ["Bekci audit · last %d days · Claude Code + Codex" % n["days"], ""]
+    out = ["Bekci audit · last %d day%s · Claude Code + Codex" % (n["days"], "" if n["days"] == 1 else "s"), ""]
     for key, label, indent in CARD_FIELDS:
         out.append("%-34s %7d" % ("  " * indent + label, n[key]))
     out += ["", "Settings that skip approval:",

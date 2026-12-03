@@ -90,7 +90,7 @@ event type (or all event types when `olay` is invalid). Codex converts that
 
 ## Requirements
 
-- Python 3.8 or newer
+- Python 3.10 or newer
 - Claude Code or Codex with support for `PreToolUse` hooks
 
 ## Install
@@ -194,8 +194,16 @@ cannot tell every quote from a command.
 
 ## Package
 
-`pyproject.toml` builds the `bekci-guard` wheel (no dependencies) with the
-`bekci` and `bekci-guard` commands and both rule files. From a checkout:
+The `bekci-guard` package on PyPI has no dependencies and installs the
+`bekci` and `bekci-guard` commands with both rule files. To run the audit
+without installing anything (Python 3.10+; reading Codex TOML settings needs
+3.11+):
+
+```sh
+uvx bekci-guard audit
+```
+
+From a checkout:
 
 ```sh
 uvx --from . bekci-guard audit

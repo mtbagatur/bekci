@@ -7,9 +7,15 @@ One command. Read-only. Nothing leaves your machine.
 python3 bekci.py audit --card bekci-card.svg
 ```
 
+![Recording of bekci audit](docs/demo.svg)
+
+<sub>A real run, recorded with `script` and rendered by `docs/make_demo.py`.
+The 12-second scan is shortened to 2 seconds; the first 25 lines are shown.</sub>
+
 ## Audit: what you get
 
-This is a real run on my machine (3 Dec 2026, last 7 days, Claude Code + Codex):
+This is a real run on my machine (3 Dec 2026, last 7 days, Claude Code + Codex,
+my own rules plus the DevOps pack):
 
 ```text
 Bekci audit · last 7 days · Claude Code + Codex
@@ -19,11 +25,11 @@ Allowed without asking                   1
   network access                         0
   can delete                             0
   contain a secret                       0
-Shell commands replayed               7701
-  Bekci would have asked               120
+Shell commands replayed               7565
+  Bekci would have asked               123
   Bekci would have denied                6
-File and MCP calls replayed           4307
-  Bekci would have asked                10
+File and MCP calls replayed           4249
+  Bekci would have asked                11
   Bekci would have denied                0
 Guard hooks installed (of 2)             2
 Unpinned MCP servers                     0
@@ -182,7 +188,7 @@ export BEKCI_KURALLAR=/path/to/bekci/bekci-kurallar.md:/path/to/bekci/bekci-devo
 ```
 
 A tool name only counts at the start of a command, so mentions in messages
-are ignored. On 7 days of my own history (7,700 shell commands) the pack
+are ignored. On 7 days of my own history (about 7,600 shell commands) the pack
 flagged 3 commands; all three were quoted text, not real runs. Regex rules
 cannot tell every quote from a command.
 

@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="540" height="577" viewBox="0 0 540 577">
+<style>text{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:14px;white-space:pre}.o{fill:#e6edf3}.p{fill:#7ee787}.d{fill:#8b98a5}@keyframes type{0%{width:0}8.84%{width:201px}100%{width:201px}}#typed{animation:type 18.10s steps(22,end) infinite}@keyframes l0{0%,19.89%{opacity:0}19.94%,100%{opacity:1}}.l0{animation:l0 18.10s step-end infinite}@keyframes l1{0%,21.10%{opacity:0}21.16%,100%{opacity:1}}.l1{animation:l1 18.10s step-end infinite}@keyframes l2{0%,22.32%{opacity:0}22.38%,100%{opacity:1}}.l2{animation:l2 18.10s step-end infinite}@keyframes l3{0%,23.54%{opacity:0}23.59%,100%{opacity:1}}.l3{animation:l3 18.10s step-end infinite}@keyframes l4{0%,24.75%{opacity:0}24.81%,100%{opacity:1}}.l4{animation:l4 18.10s step-end infinite}@keyframes l5{0%,25.97%{opacity:0}26.02%,100%{opacity:1}}.l5{animation:l5 18.10s step-end infinite}@keyframes l6{0%,27.18%{opacity:0}27.24%,100%{opacity:1}}.l6{animation:l6 18.10s step-end infinite}@keyframes l7{0%,28.40%{opacity:0}28.45%,100%{opacity:1}}.l7{animation:l7 18.10s step-end infinite}@keyframes l8{0%,29.61%{opacity:0}29.67%,100%{opacity:1}}.l8{animation:l8 18.10s step-end infinite}@keyframes l9{0%,30.83%{opacity:0}30.88%,100%{opacity:1}}.l9{animation:l9 18.10s step-end infinite}@keyframes l10{0%,32.04%{opacity:0}32.10%,100%{opacity:1}}.l10{animation:l10 18.10s step-end infinite}@keyframes l11{0%,33.26%{opacity:0}33.31%,100%{opacity:1}}.l11{animation:l11 18.10s step-end infinite}@keyframes l12{0%,34.48%{opacity:0}34.53%,100%{opacity:1}}.l12{animation:l12 18.10s step-end infinite}@keyframes l13{0%,35.69%{opacity:0}35.75%,100%{opacity:1}}.l13{animation:l13 18.10s step-end infinite}@keyframes l14{0%,36.91%{opacity:0}36.96%,100%{opacity:1}}.l14{animation:l14 18.10s step-end infinite}@keyframes l15{0%,38.12%{opacity:0}38.18%,100%{opacity:1}}.l15{animation:l15 18.10s step-end infinite}@keyframes l16{0%,39.34%{opacity:0}39.39%,100%{opacity:1}}.l16{animation:l16 18.10s step-end infinite}@keyframes l17{0%,40.55%{opacity:0}40.61%,100%{opacity:1}}.l17{animation:l17 18.10s step-end infinite}@keyframes l18{0%,41.77%{opacity:0}41.82%,100%{opacity:1}}.l18{animation:l18 18.10s step-end infinite}@keyframes l19{0%,42.98%{opacity:0}43.04%,100%{opacity:1}}.l19{animation:l19 18.10s step-end infinite}@keyframes l20{0%,44.20%{opacity:0}44.25%,100%{opacity:1}}.l20{animation:l20 18.10s step-end infinite}@keyframes l21{0%,45.41%{opacity:0}45.47%,100%{opacity:1}}.l21{animation:l21 18.10s step-end infinite}@keyframes l22{0%,46.63%{opacity:0}46.69%,100%{opacity:1}}.l22{animation:l22 18.10s step-end infinite}@keyframes l23{0%,47.85%{opacity:0}47.90%,100%{opacity:1}}.l23{animation:l23 18.10s step-end infinite}@keyframes l24{0%,49.06%{opacity:0}49.12%,100%{opacity:1}}.l24{animation:l24 18.10s step-end infinite}</style>
+<rect width="100%" height="100%" rx="10" fill="#0f1720"/>
+<circle cx="24" cy="22" r="6" fill="#ff5f57"/><circle cx="44" cy="22" r="6" fill="#febc2e"/><circle cx="64" cy="22" r="6" fill="#28c840"/>
+<clipPath id="cp"><rect id="typed" x="18" y="50" height="19" width="0"/></clipPath>
+<text xml:space="preserve" x="18" y="65" class="p" clip-path="url(#cp)">$ python3 bekci.py audit</text>
+<text xml:space="preserve" x="18" y="84" class="o l0">Bekci audit · last 7 days · Claude Code + Codex</text>
+<text xml:space="preserve" x="18" y="103" class="o l1"></text>
+<text xml:space="preserve" x="18" y="122" class="o l2">Allowed without asking                   1</text>
+<text xml:space="preserve" x="18" y="141" class="o l3">  too broad                              0</text>
+<text xml:space="preserve" x="18" y="160" class="o l4">  network access                         0</text>
+<text xml:space="preserve" x="18" y="179" class="o l5">  can delete                             0</text>
+<text xml:space="preserve" x="18" y="198" class="o l6">  contain a secret                       0</text>
+<text xml:space="preserve" x="18" y="217" class="o l7">Shell commands replayed               7565</text>
+<text xml:space="preserve" x="18" y="236" class="o l8">  Bekci would have asked               123</text>
+<text xml:space="preserve" x="18" y="255" class="o l9">  Bekci would have denied                6</text>
+<text xml:space="preserve" x="18" y="274" class="o l10">File and MCP calls replayed           4249</text>
+<text xml:space="preserve" x="18" y="293" class="o l11">  Bekci would have asked                11</text>
+<text xml:space="preserve" x="18" y="312" class="o l12">  Bekci would have denied                0</text>
+<text xml:space="preserve" x="18" y="331" class="o l13">Guard hooks installed (of 2)             2</text>
+<text xml:space="preserve" x="18" y="350" class="o l14">Unpinned MCP servers                     0</text>
+<text xml:space="preserve" x="18" y="369" class="o l15"></text>
+<text xml:space="preserve" x="18" y="388" class="o l16">Settings that skip approval:</text>
+<text xml:space="preserve" x="18" y="407" class="o l17">  Claude Code bypass mode           0</text>
+<text xml:space="preserve" x="18" y="426" class="o l18">  Claude Code auto/acceptEdits      0</text>
+<text xml:space="preserve" x="18" y="445" class="o l19">  Codex approval_policy=never       0</text>
+<text xml:space="preserve" x="18" y="464" class="o l20">  Codex approvals by a reviewer     1</text>
+<text xml:space="preserve" x="18" y="483" class="o l21">  Codex danger-full-access          0</text>
+<text xml:space="preserve" x="18" y="502" class="o l22">  Codex sandbox with network        1</text>
+<text xml:space="preserve" x="18" y="521" class="o l23">  MCP servers (remote / unpinned)   4 (0 / 0)</text>
+<text xml:space="preserve" x="18" y="540" class="o l24">  Hooks: Claude Code yes, Codex yes</text>
+</svg>

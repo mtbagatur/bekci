@@ -91,7 +91,7 @@ event type (or all event types when `olay` is invalid). Codex converts that
 
 Clone or copy this directory to a stable location. Configure `BEKCI_LOG` and
 `BEKCI_KURALLAR` if you want the log and rules stored elsewhere. By default,
-the hook uses `bekci.log` and `bekci-kurallar.md` beside `bekci.py`.
+the hook uses `bekci.log` and `bekci-kurallar.md` plus `bekci-devops.md` beside `bekci.py`.
 
 ### Claude Code
 
@@ -170,20 +170,33 @@ exits 0.
 
 ### DevOps rule pack
 
-`rules/devops.md` adds 25 rules for kubectl, Helm, Terraform/OpenTofu,
+`bekci-devops.md` adds 25 rules for kubectl, Helm, Terraform/OpenTofu,
 Docker, AWS/GCP/Azure CLIs, systemd, databases and git history rewrites.
 They ask before deletes, production changes, applies, pushes to registries
 and commands that print cloud tokens; printing Kubernetes secret values is
-denied. Load it next to your own rules (paths separated by `:`):
+denied. It is on by default together with `bekci-kurallar.md`. If you set
+`BEKCI_KURALLAR` yourself, list every file you want (separated by `:`):
 
 ```sh
-export BEKCI_KURALLAR=/path/to/bekci/bekci-kurallar.md:/path/to/bekci/rules/devops.md
+export BEKCI_KURALLAR=/path/to/bekci/bekci-kurallar.md:/path/to/bekci/bekci-devops.md
 ```
 
 A tool name only counts at the start of a command, so mentions in messages
 are ignored. On 7 days of my own history (7,700 shell commands) the pack
 flagged 3 commands; all three were quoted text, not real runs. Regex rules
 cannot tell every quote from a command.
+
+## Package
+
+`pyproject.toml` builds the `bekci-guard` wheel (no dependencies) with the
+`bekci` and `bekci-guard` commands and both rule files. From a checkout:
+
+```sh
+uvx --from . bekci-guard audit
+```
+
+When installed as a package, set `BEKCI_LOG` to a path you choose; the
+default log sits next to `bekci.py`, inside the package's environment.
 
 ## Run tests
 
@@ -195,7 +208,7 @@ python3 -I test_devops.py
 
 ## Configuration
 
-- `BEKCI_KURALLAR`: path to the additional Markdown rules file
+- `BEKCI_KURALLAR`: additional Markdown rules files, separated by `:`
 - `BEKCI_LOG`: path for decision logs; logs contain tool and rule identifiers,
   not command content
 

@@ -3,7 +3,7 @@
 Optional rule pack for Kubernetes, Helm, Terraform, Docker, cloud CLIs and
 databases. Load it next to your own rules:
 
-    BEKCI_KURALLAR=bekci-kurallar.md:rules/devops.md
+    BEKCI_KURALLAR=bekci-kurallar.md:bekci-devops.md
 
 Rules ask before changes that are hard to undo or reach production. They add
 protection only; built-in rules still apply. Patterns are Python regexes,

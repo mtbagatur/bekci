@@ -27,7 +27,8 @@ import time
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 LOG = os.path.expanduser(os.environ.get("BEKCI_LOG", os.path.join(BASE_DIR, "bekci.log")))
-RULES_MD = os.path.expanduser(os.environ.get("BEKCI_KURALLAR", os.path.join(BASE_DIR, "bekci-kurallar.md")))
+DEFAULT_RULES = os.pathsep.join(os.path.join(BASE_DIR, n) for n in ("bekci-kurallar.md", "bekci-devops.md"))
+RULES_MD = os.environ.get("BEKCI_KURALLAR", DEFAULT_RULES)
 SHELL_TOOLS = {"Bash", "shell", "local_shell", "exec_command", "container.exec", "unified_exec"}
 RANK = {"warn": 1, "ask": 2, "deny": 3}
 
@@ -188,7 +189,7 @@ def load_rules(path=None, broken=None):
     """Parse rules; append malformed active rules to *broken* with reasons.
 
     *path* may list several files separated by os.pathsep (':' on Linux), e.g.
-    BEKCI_KURALLAR=bekci-kurallar.md:rules/devops.md. Each must be readable.
+    BEKCI_KURALLAR=bekci-kurallar.md:bekci-devops.md. Each must be readable.
     """
     broken = broken if broken is not None else []
     paths = [os.path.expanduser(p) for p in (path or RULES_MD).split(os.pathsep) if p]

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for rules/devops.md: every rule has commands it catches and commands it leaves alone.
+"""Tests for bekci-devops.md: every rule has commands it catches and commands it leaves alone.
 Run: python3 -I test_devops.py
 """
 import os
@@ -12,7 +12,7 @@ os.environ["BEKCI_LOG"] = os.path.join(tempfile.mkdtemp(prefix="bekci-devops-"),
 sys.path.insert(0, HERE)
 import bekci  # noqa: E402
 
-PACK = os.path.join(HERE, "rules", "devops.md")
+PACK = os.path.join(HERE, "bekci-devops.md")
 broken = []
 rules = bekci.load_rules(PACK, broken)
 

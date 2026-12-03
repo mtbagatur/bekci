@@ -1,0 +1,37 @@
+[build-system]
+requires = ["hatchling>=1.18"]
+build-backend = "hatchling.build"
+
+[project]
+name = "bekci-guard"
+version = "0.1.0"
+description = "See what your coding agent can do without asking you: a read-only audit and a PreToolUse guard for Claude Code and Codex."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.8"
+dependencies = []
+keywords = ["claude-code", "codex", "ai-agents", "security", "hooks", "devops"]
+classifiers = [
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: POSIX",
+    "Programming Language :: Python :: 3",
+    "Topic :: Security",
+]
+
+[project.scripts]
+bekci = "bekci:main"
+bekci-guard = "bekci:main"
+
+[tool.hatch.build.targets.wheel]
+only-include = ["bekci.py", "bekci_audit.py"]
+
+# Rule files sit next to bekci.py, where it looks for them by default.
+[tool.hatch.build.targets.wheel.force-include]
+"bekci-kurallar.md" = "bekci-kurallar.md"
+"bekci-devops.md" = "bekci-devops.md"
+
+[tool.hatch.build.targets.sdist]
+include = ["bekci.py", "bekci_audit.py", "bekci-kurallar.md", "bekci-devops.md",
+           "test_*.py", "docs/", "README.md", "LICENSE", "pyproject.toml"]

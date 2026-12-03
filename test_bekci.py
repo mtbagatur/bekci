@@ -1,13 +1,17 @@
-import json
 #!/usr/bin/env python3
-"""Run: python3 -I test_bekci.py"""
+"""Run: python3 -I test_bekci.py
+
+Set BEKCI_LIVE_LOG to your real hook log to check the tests never write to it
+(default: bekci.log next to bekci.py).
+"""
+import json
 import os
 import sys
 import tempfile
 
 _TEST_DIR = tempfile.mkdtemp(prefix="bekci-test-")
 os.environ["BEKCI_LOG"] = os.path.join(_TEST_DIR, "test.log")
-_LIVE_LOG = os.path.expanduser("~/ortak/kokpit/bekci.log")
+_LIVE_LOG = os.path.expanduser(os.environ.get("BEKCI_LIVE_LOG", os.path.join(os.path.dirname(os.path.abspath(__file__)), "bekci.log")))
 _LIVE_LOG_STATE = (os.path.getsize(_LIVE_LOG), os.stat(_LIVE_LOG).st_mtime_ns) if os.path.exists(_LIVE_LOG) else None
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))

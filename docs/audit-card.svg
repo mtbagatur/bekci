@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="440" height="450" viewBox="0 0 440 450" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="14">
+<rect width="100%" height="100%" rx="10" fill="#0f1720"/>
+<text x="24" y="38" fill="#e6edf3" font-size="18" font-weight="700">Bekci audit</text>
+<text x="24" y="60" fill="#8b98a5">last 7 days · Claude Code + Codex</text>
+<text x="24" y="104" fill="#e6edf3">Allowed without asking</text>
+<text x="416" y="104" fill="#e6edf3" text-anchor="end" font-weight="700">1</text>
+<text x="42" y="130" fill="#c3ccd5">too broad</text>
+<text x="416" y="130" fill="#c3ccd5" text-anchor="end" font-weight="700">0</text>
+<text x="42" y="156" fill="#c3ccd5">network access</text>
+<text x="416" y="156" fill="#c3ccd5" text-anchor="end" font-weight="700">0</text>
+<text x="42" y="182" fill="#c3ccd5">can delete</text>
+<text x="416" y="182" fill="#c3ccd5" text-anchor="end" font-weight="700">0</text>
+<text x="42" y="208" fill="#c3ccd5">contain a secret</text>
+<text x="416" y="208" fill="#c3ccd5" text-anchor="end" font-weight="700">0</text>
+<text x="24" y="234" fill="#e6edf3">Shell commands replayed</text>
+<text x="416" y="234" fill="#e6edf3" text-anchor="end" font-weight="700">7701</text>
+<text x="42" y="260" fill="#c3ccd5">Bekci would have asked</text>
+<text x="416" y="260" fill="#c3ccd5" text-anchor="end" font-weight="700">120</text>
+<text x="42" y="286" fill="#f0b429">Bekci would have denied</text>
+<text x="416" y="286" fill="#f0b429" text-anchor="end" font-weight="700">6</text>
+<text x="24" y="312" fill="#e6edf3">File and MCP calls replayed</text>
+<text x="416" y="312" fill="#e6edf3" text-anchor="end" font-weight="700">4307</text>
+<text x="42" y="338" fill="#c3ccd5">Bekci would have asked</text>
+<text x="416" y="338" fill="#c3ccd5" text-anchor="end" font-weight="700">10</text>
+<text x="42" y="364" fill="#c3ccd5">Bekci would have denied</text>
+<text x="416" y="364" fill="#c3ccd5" text-anchor="end" font-weight="700">0</text>
+<text x="24" y="390" fill="#e6edf3">Guard hooks installed (of 2)</text>
+<text x="416" y="390" fill="#e6edf3" text-anchor="end" font-weight="700">2</text>
+<text x="24" y="416" fill="#e6edf3">Unpinned MCP servers</text>
+<text x="416" y="416" fill="#e6edf3" text-anchor="end" font-weight="700">0</text>
+<text x="24" y="436" fill="#5c6b7a" font-size="11">numbers only: no commands, no paths, no secrets</text>
+</svg>

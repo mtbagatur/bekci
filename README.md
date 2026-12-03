@@ -1,5 +1,75 @@
 # Bekci
 
+**See what your coding agent can do without asking you.**
+One command. Read-only. Nothing leaves your machine.
+
+```sh
+python3 bekci.py audit --card bekci-card.svg
+```
+
+## Audit: what you get
+
+This is a real run on my machine (3 Dec 2026, last 7 days, Claude Code + Codex):
+
+```text
+Bekci audit · last 7 days · Claude Code + Codex
+
+Allowed without asking                   1
+  too broad                              0
+  network access                         0
+  can delete                             0
+  contain a secret                       0
+Shell commands replayed               7701
+  Bekci would have asked               120
+  Bekci would have denied                6
+File and MCP calls replayed           4307
+  Bekci would have asked                10
+  Bekci would have denied                0
+Guard hooks installed (of 2)             2
+Unpinned MCP servers                     0
+```
+
+![Bekci audit card](docs/audit-card.svg)
+
+The SVG card holds numbers only: no commands, no paths, no secrets. Its
+renderer accepts integers and nothing else, and a test checks that commands,
+paths and tokens from the session history never reach it. Share it or keep it.
+
+What `audit` reads:
+
+- **Allow rules** in `~/.claude/settings.json`, `settings.local.json`, the
+  project settings of every project listed in `~/.claude.json`, and Codex
+  `~/.codex/rules/*.rules` (`prefix_rule(... decision="allow")`). Each rule is
+  flagged as too broad (any command, or a general-purpose program such as
+  `curl:*` or `python3 *`), network, delete, or containing a secret.
+- **Settings that skip approval**: Claude Code `bypassPermissions`, Codex
+  `approval_policy = "never"`, `danger-full-access`, sandbox network access,
+  and an automatic approvals reviewer. These are listed in the terminal.
+- **History replay**: tool calls from the last N days in
+  `~/.claude/projects/**/*.jsonl` (subagents included) and
+  `~/.codex/sessions/**/*.jsonl`, run through Bekci's built-in rules and your
+  Markdown rules. The terminal also shows the count per rule.
+- **Setup**: whether a `PreToolUse` hook is installed for each tool, and MCP
+  servers launched through `npx`, `uvx`, `bunx` or `docker` without a pinned
+  version.
+
+Options: `--days N` (default 7), `--card PATH` (the only file it writes),
+`--home DIR` (audit another home directory). It never writes the decision
+log and needs no network. Reading Codex `config.toml` needs Python 3.11+
+(`tomllib`); on older Pythons that part is skipped and the summary says so.
+
+Limits:
+
+- Replay uses today's rules on past calls. It tells you what Bekci would
+  decide now, not what happened then.
+- Codex records a command only when it runs. Commands blocked before running
+  are recovered from literal `exec_command({cmd: "..."})` calls in the session;
+  commands built from variables at run time cannot be replayed.
+- Session formats change between versions. These were checked against the
+  files Claude Code and Codex wrote on 3 Dec 2026.
+
+## The hook
+
 Bekci is a small Python `PreToolUse` safety hook for Claude Code and Codex. It
 checks shell commands, file access, and supported MCP actions before a tool
 runs. Built-in protections cover credential files, AI attribution trailers,
@@ -99,6 +169,7 @@ exits 0.
 
 ```sh
 python3 -I test_bekci.py
+python3 -I test_audit.py
 ```
 
 ## Configuration

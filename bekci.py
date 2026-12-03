@@ -15,6 +15,7 @@ them. Broken rules fail closed with an ask decision. Codex hook events are suppo
 Reads the hook JSON on stdin, prints a decision JSON only when it acts.
 Fails open (exit 0, no output) on bad input so a bug never bricks a session.
 Use --check [path] to validate the Markdown rules file.
+Use `audit` for a read-only report of permissions and replayed history.
 Logs decisions (tool + rule id, never content) to BEKCI_LOG, if configured.
 """
 import json
@@ -306,7 +307,18 @@ def log(tool, rule, decision):
         pass
 
 
+def load_audit():
+    """Load bekci_audit.py by path (python3 -I drops the script dir from sys.path)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("bekci_audit", os.path.join(BASE_DIR, "bekci_audit.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 def main():
+    if len(sys.argv) >= 2 and sys.argv[1] == "audit":
+        return load_audit().main(sys.modules[__name__], sys.argv[2:])
     if len(sys.argv) >= 2 and sys.argv[1] == "--check":
         path = sys.argv[2] if len(sys.argv) > 2 else RULES_MD
         broken = []

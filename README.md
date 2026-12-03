@@ -65,6 +65,9 @@ Limits:
 - Codex records a command only when it runs. Commands blocked before running
   are recovered from literal `exec_command({cmd: "..."})` calls in the session;
   commands built from variables at run time cannot be replayed.
+- `codex exec --ephemeral` keeps no session file, so those runs cannot be
+  replayed. If the hook's decision log exists (`BEKCI_LOG`), the summary
+  prints its ask/deny/warn counts for the same window for comparison.
 - Session formats change between versions. These were checked against the
   files Claude Code and Codex wrote on 3 Dec 2026.
 

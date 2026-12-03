@@ -383,6 +383,30 @@ def codex_events(home, since):
                 yield "codex", {"tool_name": "exec_command", "tool_input": {"command": _codex_command(cmd)}}
 
 
+def read_hook_log(path, since):
+    """Count decisions the live hook logged since *since* (read-only).
+
+    Sessions run with `codex exec --ephemeral` leave no transcript, so the
+    hook's own log is the only record of what it stopped there.
+    """
+    out = {"ask": 0, "deny": 0, "warn": 0}
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                parts = line.rstrip("\n").split("\t")
+                if len(parts) < 3 or parts[1] not in out:
+                    continue
+                try:
+                    ts = time.mktime(time.strptime(parts[0], "%Y-%m-%d %H:%M:%S"))
+                except ValueError:
+                    continue
+                if ts >= since:
+                    out[parts[1]] += 1
+    except OSError:
+        return None
+    return out
+
+
 def replay(core, events, rules, broken):
     out = {"shell": 0, "file": 0, "mcp": 0, "ask": 0, "deny": 0, "warn": 0,
            "shell_ask": 0, "shell_deny": 0, "claude_calls": 0, "codex_calls": 0,
@@ -498,6 +522,10 @@ def render_text(report):
         for (decision, rid), count in sorted(r["by_rule"].items(), key=lambda kv: (-kv[1], kv[0])):
             out.append("  %-5s %-28s %6d" % (decision, rid, count))
     out += ["", "Calls replayed: Claude Code %d, Codex %d. Codex has no approval prompt, so its 'ask' means blocked." % (r["claude_calls"], r["codex_calls"])]
+    hl = report.get("hook_log")
+    if hl is not None:
+        out.append("Hook log, same window: ask %d, deny %d, warn %d (includes sessions with no transcript, e.g. codex exec --ephemeral)."
+                   % (hl["ask"], hl["deny"], hl["warn"]))
     if report["broken"]:
         out.append("Broken rules: %d (python3 bekci.py --check)" % len(report["broken"]))
     return "\n".join(out) + "\n"
@@ -516,6 +544,7 @@ def run_audit(core, home, days=7, now=None, rules=None, broken=None):
         "permissions": scan_permissions(home),
         "setup": scan_setup(home),
         "replay": replay(core, events, rules, broken),
+        "hook_log": read_hook_log(core.LOG, since),
         "broken": broken,
     }
 

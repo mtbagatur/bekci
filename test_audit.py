@@ -133,6 +133,10 @@ def tree_digest(root):
     return h.hexdigest()
 
 
+HOOK_LOG = os.path.join(TMP, "hook.log")
+write(HOOK_LOG, "%s\tdeny\tsir\tcodex:Bash\n%s\task\tpush\tBash\n%s\tdeny\tpush\tBash\nnoise\n"
+      % tuple(time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(t)) for t in (NOW - 60, NOW - 120, NOW - 9 * 86400)))
+bekci.LOG = HOOK_LOG
 before = tree_digest(TMP)
 report = audit.run_audit(bekci, HOME, days=7, now=NOW)
 after_in_process = tree_digest(TMP)
@@ -171,7 +175,8 @@ checks = [
     # the card holds numbers only
     (not any(x in svg for x in SECRETS), "no secret, path or command text in card"),
     (not any(x in text for x in SECRETS), "no secret, path or command text in terminal summary"),
-    (after_in_process == before, "run_audit wrote nothing"),
+    (after_in_process == before, "run_audit wrote nothing (hook log only read)"),
+    (report["hook_log"] == {"ask": 1, "deny": 1, "warn": 0}, "hook log counted in window: %s" % report["hook_log"]),
 ]
 try:
     audit.render_svg(dict(nums, broad="git push origin main"))

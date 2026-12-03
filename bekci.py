@@ -185,9 +185,20 @@ def decide_builtin(event):
 
 
 def load_rules(path=None, broken=None):
-    """Parse rules; append malformed active rules to *broken* with reasons."""
-    rules, cur = [], None
+    """Parse rules; append malformed active rules to *broken* with reasons.
+
+    *path* may list several files separated by os.pathsep (':' on Linux), e.g.
+    BEKCI_KURALLAR=bekci-kurallar.md:rules/devops.md. Each must be readable.
+    """
     broken = broken if broken is not None else []
+    paths = [os.path.expanduser(p) for p in (path or RULES_MD).split(os.pathsep) if p]
+    if len(paths) > 1:
+        rules = []
+        for one in paths:
+            rules += load_rules(one, broken)
+        return rules
+    path = paths[0] if paths else (path or RULES_MD)
+    rules, cur = [], None
     try:
         with open(path or RULES_MD, encoding="utf-8") as f:
             lines = f.read().splitlines()

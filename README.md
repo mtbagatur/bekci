@@ -168,11 +168,29 @@ python3 -I bekci.py --check [path]
 The command prints each malformed rule and exits 1 if any are found, otherwise
 exits 0.
 
+### DevOps rule pack
+
+`rules/devops.md` adds 25 rules for kubectl, Helm, Terraform/OpenTofu,
+Docker, AWS/GCP/Azure CLIs, systemd, databases and git history rewrites.
+They ask before deletes, production changes, applies, pushes to registries
+and commands that print cloud tokens; printing Kubernetes secret values is
+denied. Load it next to your own rules (paths separated by `:`):
+
+```sh
+export BEKCI_KURALLAR=/path/to/bekci/bekci-kurallar.md:/path/to/bekci/rules/devops.md
+```
+
+A tool name only counts at the start of a command, so mentions in messages
+are ignored. On 7 days of my own history (7,700 shell commands) the pack
+flagged 3 commands; all three were quoted text, not real runs. Regex rules
+cannot tell every quote from a command.
+
 ## Run tests
 
 ```sh
 python3 -I test_bekci.py
 python3 -I test_audit.py
+python3 -I test_devops.py
 ```
 
 ## Configuration

@@ -218,6 +218,7 @@ default log sits next to `bekci.py`, inside the package's environment.
 python3 -I test_bekci.py
 python3 -I test_audit.py
 python3 -I test_devops.py
+python3 -I test_shell.py
 ```
 
 ## Configuration
@@ -225,6 +226,38 @@ python3 -I test_devops.py
 - `BEKCI_KURALLAR`: additional Markdown rules files, separated by `:`
 - `BEKCI_LOG`: path for decision logs; logs contain tool and rule identifiers,
   not command content
+
+## Changes
+
+### 0.1.1 (9 Dec 2026)
+
+Security fix. In 0.1.0 most shell rules matched the raw command text, so
+ordinary shell syntax could hide a command from the guard. Examples that
+passed without a decision:
+
+- a second line or a subshell: `cd repo` + newline + `git push`, `(git push)`,
+  `for ...; do git push; done`
+- wrappers: `time`, `nice`, `nohup`, `timeout`, `sudo` before `git`
+- Codex argv such as `["bash", "-lc", "git push origin main"]`, and
+  `bash -lc '...'` / `sh -euc '...'` in Claude Code
+- other spellings of a broad delete: `rm -Rf /`, `rm -r -f /`,
+  `rm --recursive --force ~`, `rm -rf /*`, `rm -rf /usr`
+- credential reads: `cat <.env`, `cat .env.example .env`, `tac .env`,
+  `cat ~/.git-credentials`
+- DevOps pack: an option before the subcommand, as in `helm -n x uninstall foo`
+  and `kubectl get -n x secret -o yaml`
+- `gh gist create`, and an AI trailer written straight into `.git/COMMIT_EDITMSG`
+
+Bekci now splits a command into simple commands (newline, `;`, `&&`, `||`,
+`|`, `&`, subshells), skips wrappers and shell keywords, parses the payload of
+`sh -c`, `bash -lc` and `eval` the same way, and ignores heredoc bodies.
+Built-in rules check each simple command; Markdown rules are matched against
+the raw text and against each simple command, and the strictest decision wins.
+`grep -qx .env .gitignore` is no longer denied: a grep/rg search pattern is not
+a file read. `test_shell.py` holds every case above.
+
+It is still a pattern guard, not a shell interpreter: commands built at run
+time (variables, `$(...)` output, scripts on disk) are not seen.
 
 ## License
 

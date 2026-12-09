@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "bekci-guard"
-version = "0.1.0"
+version = "0.1.1"
 description = "See what your coding agent can do without asking you: a read-only audit and a PreToolUse guard for Claude Code and Codex."
 readme = "README.md"
 license = "MIT"

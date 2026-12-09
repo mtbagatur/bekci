@@ -27,3 +27,4 @@ jobs:
       - if: matrix.python != '3.10'
         run: python3 -I test_audit.py
       - run: python3 -I test_devops.py
+      - run: python3 -I test_shell.py

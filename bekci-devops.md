@@ -40,7 +40,7 @@ Tests: `python3 -I test_devops.py`.
 ### k8s-secret-values
 - olay: bash
 - karar: deny
-- desen: `(?:^|[;&|(\n]|-c\s+['"]|\b(?:sudo|env|time|nohup|exec|command|xargs|watch)\s)\s*(?:-\S+\s+|[A-Za-z_]\w*=\S*\s+)*kubectl\b[^;&|]*\sget\s+secrets?\b[^;&|]*(\s-o\s*=?\s*\S*(yaml|json|jsonpath|go-template)|--output|--template)`
+- desen: `(?:^|[;&|(\n]|-c\s+['"]|\b(?:sudo|env|time|nohup|exec|command|xargs|watch)\s)\s*(?:-\S+\s+|[A-Za-z_]\w*=\S*\s+)*kubectl\b[^;&|]*\sget\s+(?:-\S+(?:\s+[^-\s]\S*)?\s+)*secrets?\b[^;&|]*(\s-o\s*=?\s*\S*(yaml|json|jsonpath|go-template)|--output|--template)`
 - mesaj: Printing Kubernetes secret values puts credentials into the transcript. List names only.
 
 ### k8s-prod-context
@@ -52,19 +52,19 @@ Tests: `python3 -I test_devops.py`.
 ### helm-uninstall
 - olay: bash
 - karar: ask
-- desen: `(?:^|[;&|(\n]|-c\s+['"]|\b(?:sudo|env|time|nohup|exec|command|xargs|watch)\s)\s*(?:-\S+\s+|[A-Za-z_]\w*=\S*\s+)*helm\s+(uninstall|delete|del)\b`
+- desen: `(?:^|[;&|(\n]|-c\s+['"]|\b(?:sudo|env|time|nohup|exec|command|xargs|watch)\s)\s*(?:-\S+\s+|[A-Za-z_]\w*=\S*\s+)*helm\s+(?:-\S+(?:\s+[^-\s]\S*)?\s+)*(uninstall|delete|del)\b`
 - mesaj: helm uninstall removes a release and its resources.
 
 ### helm-prod-release
 - olay: bash
 - karar: ask
-- desen: `(?:^|[;&|(\n]|-c\s+['"]|\b(?:sudo|env|time|nohup|exec|command|xargs|watch)\s)\s*(?:-\S+\s+|[A-Za-z_]\w*=\S*\s+)*helm\s+(upgrade|install|rollback)\b[^;&|]*\bprod(uction)?\b`
+- desen: `(?:^|[;&|(\n]|-c\s+['"]|\b(?:sudo|env|time|nohup|exec|command|xargs|watch)\s)\s*(?:-\S+\s+|[A-Za-z_]\w*=\S*\s+)*helm\s+(?:-\S+(?:\s+[^-\s]\S*)?\s+)*(upgrade|install|rollback)\b[^;&|]*\bprod(uction)?\b`
 - mesaj: This changes a production release. Confirm before running.
 
 ### helm-push
 - olay: bash
 - karar: ask
-- desen: `(?:^|[;&|(\n]|-c\s+['"]|\b(?:sudo|env|time|nohup|exec|command|xargs|watch)\s)\s*(?:-\S+\s+|[A-Za-z_]\w*=\S*\s+)*helm\s+push\b`
+- desen: `(?:^|[;&|(\n]|-c\s+['"]|\b(?:sudo|env|time|nohup|exec|command|xargs|watch)\s)\s*(?:-\S+\s+|[A-Za-z_]\w*=\S*\s+)*helm\s+(?:-\S+(?:\s+[^-\s]\S*)?\s+)*push\b`
 - mesaj: helm push publishes a chart to a registry.
 
 ### tf-apply

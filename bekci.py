@@ -18,6 +18,8 @@ Use --check [path] to validate the Markdown rules file.
 Use `audit` for a read-only report of permissions and replayed history.
 Logs decisions (tool + rule id, never content) to BEKCI_LOG, if configured.
 """
+import functools
+import io
 import json
 import os
 import re
@@ -38,16 +40,17 @@ AI_TRAILER = re.compile(
     re.I,
 )
 SECRET_PATH = re.compile(
-    r"(^|[\s/'\"=])(\.env(\.[\w-]+)?|id_(rsa|ed25519|ecdsa)(?!\.pub)\b|"
-    r"\.aws/credentials|\.netrc|\.pgpass|\.docker/config\.json|"
+    r"(^|[\s/'\"=<])(\.env(\.[\w-]+)?|id_(rsa|ed25519|ecdsa)(?!\.pub)\b|"
+    r"\.aws/credentials|\.netrc|\.pgpass|\.docker/config\.json|\.git-credentials|"
     r"((access|auth|api|refresh|oauth|bearer|secret|session|github|gh|id|service)[-_.])*tokens?\.(json|txt)|\.ssh/(?!config\b|known_hosts\b|[\w.-]+\.pub\b)[\w.-]+)",
     re.I,
 )
-SECRET_READERS = re.compile(r"\b(cat|less|more|head|tail|grep|rg|sed|awk|cp|scp|base64|xxd|strings|bat|nl)\b")
+SECRET_READERS = re.compile(r"\b(cat|tac|less|more|head|tail|grep|rg|sed|awk|cp|scp|base64|xxd|od|hexdump|strings|bat|nl|sort)\b")
 ENV_EXAMPLE = re.compile(r"\.env\.(example|sample|template)\b", re.I)
+GREP_TOOLS = {"grep", "egrep", "fgrep", "rg"}
 
 BASH_ASK = [
-    ("pr", re.compile(r"\bgh\s+(pr\s+(create|merge|comment|review)|issue\s+(create|comment)|release\s+create|repo\s+create)\b")),
+    ("pr", re.compile(r"\bgh\s+(pr\s+(create|merge|comment|review)|issue\s+(create|comment)|release\s+create|repo\s+create|gist\s+create)\b")),
     ("publish", re.compile(r"\b(npm|pnpm|yarn)\s+publish\b|\btwine\s+upload\b")),
     ("rm-broad", re.compile(r"\brm\s+(-[a-zA-Z]*r[a-zA-Z]*f|-[a-zA-Z]*f[a-zA-Z]*r)\b[^;&|]*\s(/|~|\$HOME|/home/[^/]+)(?:/.*)?\s*(?:$|[;&|])")),
     ("dd-mkfs", re.compile(r"\b(mkfs(\.\w+)?|dd\s+if=)")),
@@ -55,21 +58,66 @@ BASH_ASK = [
 GIT_GLOBAL_VALUE_OPTIONS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace"}
 GIT_GLOBAL_FLAGS = {"--no-pager"}
 
+# Words that run the rest of the line as a command.
+WRAPPERS = {"env", "command", "builtin", "exec", "time", "nice", "nohup", "timeout",
+            "sudo", "doas", "xargs", "stdbuf", "watch"}
+SHELL_KEYWORDS = {"if", "then", "else", "elif", "while", "until", "do", "!", "{", "}"}
+SHELLS = {"sh", "bash", "dash", "zsh", "ksh"}
+SEPARATORS = set(";&|()\n")
+HEREDOC = re.compile(r"<<-?[ \t]*(['\"]?)(\w+)\1([^\n]*)\n.*?\n[ \t]*\2[ \t]*(?=\n|$)", re.S)
+# Programs whose heredoc body is code: a shell body holds commands, and any of
+# these can read a file, so their bodies are kept for the credential check.
+HEREDOC_SHELL = re.compile(r"(^|[\s;&|(/])((ba|z|da|k)?sh|ssh|eval|source)(\s|$)")
+HEREDOC_CODE = re.compile(r"(^|[\s;&|(/])((ba|z|da|k)?sh|ssh|eval|source|python[\d.]*|perl|ruby|node|php|"
+                          r"psql|mysql|sqlite3|redis-cli|mongosh|kubectl|docker|podman|xargs)(\s|$)")
 
-def git_actions(command):
-    """Yield git subcommands from shell syntax, including common wrappers."""
+
+def strip_heredocs(command, keep):
+    """Drop heredoc bodies (data), except where *keep* matches the command that reads them."""
+    def sub(m):
+        head = m.string[m.string.rfind("\n", 0, m.start()) + 1:m.start()]
+        return m.group(0) if keep.search(head) else "<<" + m.group(2) + m.group(3)
+    return HEREDOC.sub(sub, command)
+
+
+class _KeepNewline(io.StringIO):
+    """shlex drops a comment with readline(); leave its newline as a separator."""
+
+    def readline(self, size=-1):
+        start, text = self.tell(), self.getvalue()
+        end = text.find("\n", start)
+        end = len(text) if end < 0 else end
+        self.seek(end)
+        return text[start:end]
+
+
+def _words(command):
+    """Split shell text into words and separator tokens (; & | ( ) newline)."""
+    text = strip_heredocs(command.replace("\r\n", "\n").replace("\\\n", ""), HEREDOC_SHELL)
     try:
-        tokens = shlex.shlex(command, posix=True, punctuation_chars=";&|")
-        tokens.whitespace_split = True
-        tokens.commenters = "#"
-        words = list(tokens)
+        lex = shlex.shlex(_KeepNewline(text), posix=True, punctuation_chars=";&|()\n")
+        lex.whitespace = " \t\r"
+        lex.whitespace_split = True
+        lex.commenters = "#"
+        return list(lex)
     except ValueError:
-        return
+        # Unbalanced quotes: fall back to a plain split so later lines still count.
+        return re.findall(r"[;&|()\n]+|[^\s;&|()]+", text)
 
-    # Split shell command lists so quoted strings remain a single inert token.
+
+@functools.lru_cache(maxsize=32)
+def _segments(command, depth=0):
+    """Return (words, start) for every simple command in *command*.
+
+    words[start:] is the command itself; words[:start] are the wrappers,
+    options and assignments in front of it.
+    """
+    out = []
+    if depth > 5:
+        return tuple(out)
     chunks, chunk = [], []
-    for word in words:
-        if word in (";", "&&", "||", "|", "&"):
+    for word in _words(command):
+        if word and set(word) <= SEPARATORS:
             if chunk:
                 chunks.append(chunk)
                 chunk = []
@@ -77,48 +125,98 @@ def git_actions(command):
             chunk.append(word)
     if chunk:
         chunks.append(chunk)
-
     for argv in chunks:
         i = 0
         while i < len(argv):
             word = argv[i]
-            if os.path.basename(word) in ("env", "command", "builtin", "exec"):
+            base = os.path.basename(word)
+            if (base in WRAPPERS or word in SHELL_KEYWORDS or (word.startswith("-") and word != "-")
+                    or re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", word) or re.fullmatch(r"\d+(\.\d+)?[smhd]?", word)):
                 i += 1
                 continue
-            if re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", word):
-                i += 1
-                continue
-            if os.path.basename(word) == "git":
-                i += 1
-                while i < len(argv):
-                    opt = argv[i]
-                    if opt in GIT_GLOBAL_FLAGS:
-                        i += 1
-                    elif opt in GIT_GLOBAL_VALUE_OPTIONS:
-                        i += 2
-                    elif any(opt.startswith(name + "=") for name in ("--git-dir", "--work-tree", "--namespace")):
-                        i += 1
-                    elif opt.startswith("-") and opt != "-":
-                        i += 1
-                    else:
+            if base in SHELLS:
+                for j in range(i + 1, len(argv) - 1):
+                    if re.fullmatch(r"-[a-zA-Z]*c[a-zA-Z]*", argv[j]):
+                        out += _segments(argv[j + 1], depth + 1)
                         break
-                if i < len(argv):
-                    action = argv[i]
-                    yield action, argv[i + 1:]
                 break
-            if os.path.basename(word) in {"sh", "bash", "dash", "zsh"}:
-                try:
-                    c_index = argv.index("-c", i + 1)
-                    if c_index + 1 < len(argv):
-                        yield from git_actions(argv[c_index + 1])
-                except ValueError:
-                    pass
+            if base == "eval":
+                out += _segments(" ".join(argv[i + 1:]), depth + 1)
                 break
-            # Skip leading command options such as /usr/bin/env -i.
-            if word.startswith("-"):
-                i += 1
-                continue
+            out.append((tuple(argv), i))
             break
+    return tuple(out)
+
+
+def simple_commands(command):
+    """Yield the argv of every simple command in *command*.
+
+    Command lists (newline, ;, &&, ||, |, &, subshells) are split, wrappers such
+    as env, sudo, time and timeout and shell keywords are skipped, and the
+    payload of sh/bash -c (including -lc) and eval is parsed the same way.
+    """
+    for words, start in _segments(command):
+        yield list(words[start:])
+
+
+def git_actions(command):
+    """Yield git subcommands from shell syntax, including common wrappers."""
+    for argv in simple_commands(command):
+        if os.path.basename(argv[0]) != "git":
+            continue
+        i = 1
+        while i < len(argv):
+            opt = argv[i]
+            if opt in GIT_GLOBAL_FLAGS:
+                i += 1
+            elif opt in GIT_GLOBAL_VALUE_OPTIONS:
+                i += 2
+            elif opt.startswith("-") and opt != "-":
+                i += 1
+            else:
+                break
+        if i < len(argv):
+            yield argv[i], argv[i + 1:]
+
+
+def rm_broad(command):
+    """True for rm with recursive and force flags (any spelling) on /, a top-level
+    directory, /*, ~, $HOME or anything under /home/<user>."""
+    for argv in simple_commands(command):
+        if os.path.basename(argv[0]) != "rm":
+            continue
+        args = argv[1:]
+        end = args.index("--") if "--" in args else len(args)
+        opts = [a for a in args[:end] if a.startswith("-")]
+        short = "".join(a[1:] for a in opts if not a.startswith("--"))
+        recursive = "r" in short or "R" in short or "--recursive" in opts
+        force = "f" in short or "--force" in opts
+        targets = [a for k, a in enumerate(args) if k > end or (k < end and not a.startswith("-"))]
+        if recursive and force and any(
+                re.fullmatch(r"/[^/]*/?\*?|(~|\$HOME|\$\{HOME\}|/home/[^/]+)(/.*)?", t) for t in targets):
+            return True
+    return False
+
+
+def secret_read(command):
+    """True when a credential path appears next to a reader such as cat or grep.
+
+    .env.example-style names and the search pattern of grep/rg do not count.
+    """
+    if not SECRET_READERS.search(command):
+        return False
+    text = ENV_EXAMPLE.sub(" ", strip_heredocs(command, HEREDOC_CODE))
+    for argv in simple_commands(command):
+        if os.path.basename(argv[0]) not in GREP_TOOLS:
+            continue
+        args = argv[1:]
+        if any(a in ("-e", "-f", "--regexp", "--file") or a.startswith(("--regexp=", "--file="))
+               or re.fullmatch(r"-[a-zA-Z]*[ef]", a) for a in args):
+            continue
+        pattern = next((a for k, a in enumerate(args) if not a.startswith("-") or (k and args[k - 1] == "--")), None)
+        if pattern and SECRET_PATH.search(" " + pattern):
+            text = text.replace(pattern, " ", 1)
+    return bool(SECRET_PATH.search(text))
 
 
 def git_rule(command):
@@ -145,7 +243,7 @@ def shell_command(tool, inp):
         return None
     cmd = inp.get("command", inp.get("cmd", ""))
     if isinstance(cmd, list):
-        cmd = " ".join(str(c) for c in cmd)
+        cmd = shlex.join(str(c) for c in cmd)
     return str(cmd)
 
 
@@ -158,13 +256,15 @@ def decide_builtin(event):
         wrapped_commit = any(action == "commit" for action, _ in git_actions(cmd))
         if (wrapped_commit or re.search(r"\bgh\s+(pr|issue|release)\b", cmd)) and AI_TRAILER.search(cmd):
             return "deny", "ai-izi", "AI attribution trailer detected. Remove it before committing."
-        if SECRET_READERS.search(cmd) and SECRET_PATH.search(cmd) and not ENV_EXAMPLE.search(cmd):
+        if secret_read(cmd):
             return "deny", "sir", "A credential file cannot be read by the hook caller."
         git_rule_id = git_rule(cmd)
         if git_rule_id == "force-push":
             return "ask", "force-push", "Force push requires explicit approval."
         if git_rule_id:
             return "ask", git_rule_id, f"External or irreversible action ({git_rule_id}) requires explicit approval."
+        if rm_broad(cmd):
+            return "ask", "rm-broad", "External or irreversible action (rm-broad) requires explicit approval."
         for rid, rx in BASH_ASK:
             if rx.search(cmd):
                 return "ask", rid, f"External or irreversible action ({rid}) requires explicit approval."
@@ -176,7 +276,7 @@ def decide_builtin(event):
             return "deny", "sir", "A credential file cannot be accessed by the hook caller."
         if tool in ("Write", "Edit"):
             text = inp.get("content", "") + inp.get("new_string", "")
-            if "/.git/" not in path and os.path.basename(path).upper() == "COMMIT_EDITMSG" and AI_TRAILER.search(text):
+            if os.path.basename(path).upper() == "COMMIT_EDITMSG" and AI_TRAILER.search(text):
                 return "deny", "ai-izi", "AI attribution trailer detected."
         return None
 
@@ -252,12 +352,16 @@ def decide_rules(event, rules):
     inp = event.get("tool_input") or {}
     cmd = shell_command(tool, inp)
     if cmd is not None:
-        kind, text = "bash", cmd
+        # Match the raw text and each simple command on its own, so options,
+        # wrappers, new lines and sh -c payloads cannot hide a command.
+        kind, texts = "bash", [cmd]
+        for words, start in _segments(cmd):
+            texts += [shlex.join(words), shlex.join(words[start:])]
     elif tool in ("Read", "Edit", "Write", "NotebookEdit", "MultiEdit"):
         kind = "file"
-        text = " ".join(str(inp.get(k, "")) for k in ("file_path", "notebook_path", "content", "new_string"))
+        texts = [" ".join(str(inp.get(k, "")) for k in ("file_path", "notebook_path", "content", "new_string"))]
     elif tool.startswith("mcp__"):
-        kind, text = "mcp", tool
+        kind, texts = "mcp", [tool]
     else:
         return None
     best = None
@@ -265,7 +369,7 @@ def decide_rules(event, rules):
         kinds = (kind, "all", "yaz") if kind == "file" and tool != "Read" else (kind, "all")
         if r["olay"] not in kinds:
             continue
-        if r["rx"].search(text) and (best is None or RANK[r["karar"]] > RANK[best["karar"]]):
+        if any(r["rx"].search(t) for t in texts) and (best is None or RANK[r["karar"]] > RANK[best["karar"]]):
             best = r
     if best:
         return best["karar"], best["id"], best.get("mesaj") or "bekçi kuralı"

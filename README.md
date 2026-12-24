@@ -1,20 +1,18 @@
 # Bekci
 
-Shows what your coding agent (Claude Code, Codex) can do without asking you, and blocks or asks before risky commands run.
+**See what your coding agent can do without asking you, and stop risky calls before they run.**
+
+[Write-up](https://tahabagatur.com/notes/bekci-agent-security) · [Install](#install) · [PyPI](https://pypi.org/project/bekci-guard/) · [Issues](https://github.com/mtbagatur/bekci/issues)
+
+Works with: Claude Code and Codex `PreToolUse` hooks, `uvx bekci-guard` or `pip install bekci-guard`, Python 3.10+.
 
 [![ci](https://github.com/mtbagatur/bekci/actions/workflows/ci.yml/badge.svg)](https://github.com/mtbagatur/bekci/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/bekci-guard)](https://pypi.org/project/bekci-guard/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-```sh
-uvx bekci-guard audit --card bekci-card.svg   # from PyPI
-python3 bekci.py audit --card bekci-card.svg  # from a checkout
-```
-
 ![Recording of bekci audit](docs/demo.svg)
 
-<sub>A real run, recorded with `script` and rendered by `docs/make_demo.py`.
-The 12-second scan is shortened to 2 seconds; the first 25 lines are shown.</sub>
+<sub>A real `bekci audit` run, recorded with `script` and rendered by `docs/make_demo.py` (12-second scan shortened to 2 seconds, first 25 lines shown).</sub>
 
 | | |
 |---|---|
@@ -26,6 +24,11 @@ The 12-second scan is shortened to 2 seconds; the first 25 lines are shown.</sub
 | **Security** | `audit` only reads; the SVG card (`--card`) is the only file it writes, and it holds integers only. The hook log stores tool and rule IDs, not command text. Neither part opens a network connection. |
 | **Limits** | A pattern guard, not a shell interpreter: commands built at run time (variables, `$(...)`, scripts on disk) are not seen. Replay applies today's rules to past calls. |
 
+```sh
+uvx bekci-guard audit --card bekci-card.svg   # from PyPI
+python3 bekci.py audit --card bekci-card.svg  # from a checkout
+```
+
 ## Why this way
 
 - **No dependencies.** `bekci.py` and `bekci_audit.py` import only the Python standard library, so there is nothing to install besides Python and no third-party code to pin. The PyPI package declares `dependencies = []`.
@@ -33,6 +36,94 @@ The 12-second scan is shortened to 2 seconds; the first 25 lines are shown.</sub
 - **Fail closed.** A malformed active rule becomes an `ask` decision for its event type. Codex has no approval prompt for hooks, so `ask` turns into `deny` there.
 - **Commands are split before matching.** Since 0.1.1 a command is split on newlines, `;`, `&&`, `||`, pipes and subshells, wrappers such as `sudo` or `timeout` are skipped, and `sh -c` payloads are parsed the same way. The strictest decision wins.
 - **The audit card is shareable by design.** Its renderer accepts integers and nothing else, and a test checks that commands, paths and tokens from history never reach it.
+
+## What you can ask
+
+Real questions, answered by running Bekci on my machine on 24 Dec 2026. Hook
+answers are trimmed to the decision and the reason.
+
+**What can my agent do without asking me?**
+
+```sh
+python3 -I bekci.py audit --days 7
+```
+
+```text
+Allowed without asking                   4
+  too broad                              0
+  network access                         0
+  can delete                             0
+  contain a secret                       0
+Shell commands replayed               8776
+  Bekci would have asked                48
+  Bekci would have denied               12
+File and MCP calls replayed           2962
+  Bekci would have asked                 6
+  Bekci would have denied                0
+Guard hooks installed (of 2)             2
+Unpinned MCP servers                     0
+```
+
+The same run lists settings that skip approval: here one Codex approvals
+reviewer and one Codex sandbox with network access. It replayed 11,738 calls
+and took about 6 minutes.
+
+**Can my agent read `.env`?**
+
+```sh
+echo '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"cat .env"}}' | python3 -I bekci.py
+```
+
+```text
+"permissionDecision": "deny"
+"permissionDecisionReason": "[bekçi:sir] A credential file cannot be read by the hook caller."
+```
+
+A `Read` of `/home/user/.ssh/id_ed25519` gets the same `deny`.
+
+**Will it push without asking?**
+
+`git push origin main` and `cd repo && (git push)` both return:
+
+```text
+"permissionDecision": "ask"
+"permissionDecisionReason": "[bekçi:push] External or irreversible action (push) requires explicit approval."
+```
+
+`rm -rf ~` returns `ask` with rule `rm-broad`.
+
+**What happens in Codex, which has no approval prompt?**
+
+A Codex event (it carries `turn_id`) for `["bash", "-lc", "git push origin main"]`:
+
+```text
+"permissionDecision": "deny"
+"permissionDecisionReason": "[bekçi:push] External or irreversible action (push) requires explicit approval. (Codex has no approval prompt: blocked.)"
+```
+
+**Does it get in the way of normal commands?**
+
+`ls -la` prints nothing and exits 0, so the tool call runs as usual.
+
+**What about Kubernetes and Terraform?**
+
+From the DevOps pack:
+
+```text
+kubectl get secret db -o yaml   deny  [bekçi:k8s-secret-values] Printing Kubernetes secret values puts credentials into the transcript. List names only.
+terraform apply                 ask   [bekçi:tf-apply] terraform apply changes real infrastructure. Review the plan first.
+```
+
+**Is my rules file valid?**
+
+`python3 -I bekci.py --check` on the shipped `bekci-kurallar.md` and
+`bekci-devops.md` prints nothing and exits 0. On a rule with `karar: block`:
+
+```text
+my-rule: invalid or missing karar: block
+```
+
+and exits 1.
 
 ## Audit: what you get
 

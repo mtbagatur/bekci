@@ -12,7 +12,7 @@ Works with: Claude Code and Codex `PreToolUse` hooks, `uvx bekci-guard` or `pip 
 
 ![Recording of bekci audit](docs/demo.svg)
 
-<sub>A real `bekci audit` run, recorded with `script` and rendered by `docs/make_demo.py` (12-second scan shortened to 2 seconds, first 25 lines shown).</sub>
+<sub>A real `bekci audit` run, recorded with `script` and rendered by `docs/make_demo.py` (scan shortened to 2 seconds, first 25 lines shown).</sub>
 
 | | |
 |---|---|
@@ -64,9 +64,7 @@ Guard hooks installed (of 2)             2
 Unpinned MCP servers                     0
 ```
 
-The same run lists settings that skip approval: here one Codex approvals
-reviewer and one Codex sandbox with network access. It replayed 11,738 calls
-and took about 6 minutes.
+The same run also lists any settings that skip approval.
 
 **Can my agent read `.env`?**
 

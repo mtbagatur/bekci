@@ -1,16 +1,38 @@
 # Bekci
 
-**See what your coding agent can do without asking you.**
-One command. Read-only. Nothing leaves your machine.
+Shows what your coding agent (Claude Code, Codex) can do without asking you, and blocks or asks before risky commands run.
+
+[![ci](https://github.com/mtbagatur/bekci/actions/workflows/ci.yml/badge.svg)](https://github.com/mtbagatur/bekci/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/bekci-guard)](https://pypi.org/project/bekci-guard/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 ```sh
-python3 bekci.py audit --card bekci-card.svg
+uvx bekci-guard audit --card bekci-card.svg   # from PyPI
+python3 bekci.py audit --card bekci-card.svg  # from a checkout
 ```
 
 ![Recording of bekci audit](docs/demo.svg)
 
 <sub>A real run, recorded with `script` and rendered by `docs/make_demo.py`.
 The 12-second scan is shortened to 2 seconds; the first 25 lines are shown.</sub>
+
+| | |
+|---|---|
+| **What it solves** | Coding agents run shell, file and MCP calls on allow rules you set once and forget. Bekci shows which calls skip your approval and stops the dangerous ones. |
+| **How** | `audit` reads your allow rules and settings and replays the last N days of session history through the rules. The hook is a `PreToolUse` command that returns allow, ask or deny before each tool call. |
+| **Why this way** | Standard library only, read-only audit, fail-closed rules. See [Why this way](#why-this-way). |
+| **Cost** | $0. Runs locally on CPU, no dependencies, no network, no account. |
+| **Tests** | 316 checks pass on Python 3.12 (`test_bekci` 76, `test_audit` 35, `test_devops` 131, `test_shell` 74), run 24 Dec 2026. CI runs them on Python 3.10, 3.11 and 3.15. |
+| **Security** | `audit` only reads; the SVG card (`--card`) is the only file it writes, and it holds integers only. The hook log stores tool and rule IDs, not command text. Neither part opens a network connection. |
+| **Limits** | A pattern guard, not a shell interpreter: commands built at run time (variables, `$(...)`, scripts on disk) are not seen. Replay applies today's rules to past calls. |
+
+## Why this way
+
+- **No dependencies.** `bekci.py` and `bekci_audit.py` import only the Python standard library, so there is nothing to install besides Python and no third-party code to pin. The PyPI package declares `dependencies = []`.
+- **Built-in rules come first.** Optional Markdown rules can add `deny`, `ask` or `warn`. They cannot weaken the built-in protections for credential files, AI attribution trailers, external actions and destructive commands.
+- **Fail closed.** A malformed active rule becomes an `ask` decision for its event type. Codex has no approval prompt for hooks, so `ask` turns into `deny` there.
+- **Commands are split before matching.** Since 0.1.1 a command is split on newlines, `;`, `&&`, `||`, pipes and subshells, wrappers such as `sudo` or `timeout` are skipped, and `sh -c` payloads are parsed the same way. The strictest decision wins.
+- **The audit card is shareable by design.** Its renderer accepts integers and nothing else, and a test checks that commands, paths and tokens from history never reach it.
 
 ## Audit: what you get
 

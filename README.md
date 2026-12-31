@@ -361,7 +361,7 @@ To verify the recorded decisions against a trusted local checkout of
 
 ## Changes
 
-### 0.1.2 (unreleased)
+### 0.1.2 (31 Dec 2026)
 
 Security fix. Commands that 0.1.1 let through without a decision are now
 parsed and judged like any other command:

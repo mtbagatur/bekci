@@ -19,7 +19,6 @@ Use `audit` for a read-only report of permissions and replayed history.
 Logs decisions (tool + rule id, never content) to BEKCI_LOG, if configured.
 """
 import functools
-import io
 import json
 import os
 import re
@@ -40,13 +39,13 @@ AI_TRAILER = re.compile(
     re.I,
 )
 SECRET_PATH = re.compile(
-    r"(^|[\s/'\"=<])(\.env(\.[\w-]+)?|id_(rsa|ed25519|ecdsa)(?!\.pub)\b|"
+    r"(^|[\s/'\"=<])(\.env(?:rc)?(?![a-z0-9])|id_(rsa|ed25519|ecdsa)(?!\.pub)\b|"
     r"\.aws/credentials|\.netrc|\.pgpass|\.docker/config\.json|\.git-credentials|"
     r"((access|auth|api|refresh|oauth|bearer|secret|session|github|gh|id|service)[-_.])*tokens?\.(json|txt)|\.ssh/(?!config\b|known_hosts\b|[\w.-]+\.pub\b)[\w.-]+)",
     re.I,
 )
-SECRET_READERS = re.compile(r"\b(cat|tac|less|more|head|tail|grep|rg|sed|awk|cp|scp|base64|xxd|od|hexdump|strings|bat|nl|sort)\b")
-ENV_EXAMPLE = re.compile(r"\.env\.(example|sample|template)\b", re.I)
+SECRET_READERS = re.compile(r"\b(cat|tac|less|more|head|tail|[ef]?grep|rg|sed|awk|cp|scp|base64|xxd|od|hexdump|strings|bat|nl|sort)\b")
+ENV_EXAMPLE = re.compile(r"\.env\.(example|sample|template)(?=$|[\s'\"<>;|)])", re.I)
 GREP_TOOLS = {"grep", "egrep", "fgrep", "rg"}
 
 BASH_ASK = [
@@ -61,91 +60,411 @@ GIT_GLOBAL_FLAGS = {"--no-pager"}
 # Words that run the rest of the line as a command.
 WRAPPERS = {"env", "command", "builtin", "exec", "time", "nice", "nohup", "timeout",
             "sudo", "doas", "xargs", "stdbuf", "watch"}
+WRAPPER_VALUES = {
+    "env": {"-u", "--unset", "-C", "--chdir"},
+    "xargs": {"-I", "-d", "-E", "-a", "-n", "-P", "-L", "-s", "--arg-file", "--delimiter"},
+    "sudo": {"-u", "-g", "-h", "--user", "--group", "--host"},
+    "timeout": {"-s", "-k", "--signal", "--kill-after"},
+}
+# Options whose value may occupy the next word. Attached values (-p22,
+# --user=root) and short flag groups are handled by after_options.
+SSH_VALUES = set("-o -i -p -l -F -J -L -R -D -b -c -E -e -m -O -Q -S -W -w -B -I -P".split())
+CONTAINER_GLOBALS = set("""
+    -H --host -c --context --config -l --log-level --tlscacert --tlscert --tlskey
+    --connection --url --identity --root --runroot --runtime --storage-driver --storage-opt
+""".split())
+COMPOSE_VALUES = set("""
+    -f --file -p --project-name --project-directory --env-file --profile --parallel --progress --ansi
+""".split())
+CONTAINER_VALUES = set("""
+    -u --user -w --workdir -e --env --env-file --detach-keys --index --preserve-fds --preserve-fd
+    -a --attach -c --cpu-shares -h --hostname -l --label -m --memory -p --publish -v --volume
+    --add-host --annotation --authfile --blkio-weight --cap-add --cap-drop --cgroup-parent
+    --cgroupns --cidfile --cpu-period --cpu-quota --cpus --cpuset-cpus --cpuset-mems
+    --device --device-cgroup-rule --dns --dns-option --dns-search --domainname --entrypoint
+    --env-merge --expose --gpus --group-add --health-cmd --health-interval --health-retries
+    --health-start-period --health-timeout --init-path --ip --ip6 --ipc --isolation --label-file
+    --link --link-local-ip --log-driver --log-opt --mac-address --memory-reservation --memory-swap
+    --memory-swappiness --mount --name --net --net-alias --network --network-alias --oom-score-adj
+    --pid --pids-limit --platform --pod --pull --restart --runtime --secret --security-opt
+    --shm-size --stop-signal --stop-timeout --storage-opt --sysctl --tmpfs --ulimit --userns
+    --uts --volume-driver --volumes-from
+""".split())
+KUBECTL_VALUES = set("""
+    -n --namespace --context --cluster --user --kubeconfig -s --server --token --as --as-group
+    --as-uid --request-timeout --certificate-authority --client-certificate --client-key
+    --cache-dir --tls-server-name -v --v --vmodule
+""".split())
+SYSTEM_VALUES = {
+    "nsenter": {"-t", "--target", "-S", "--setuid", "-G", "--setgid", "--wdns", "--net-socket"},
+    "chroot": {"--userspec", "--groups"},
+    "systemd-run": set("""
+        -p --property -E --setenv -H --host -M --machine --unit --description --slice --service-type
+        --uid --gid --nice --working-directory --on-active --on-boot --on-startup --on-unit-active
+        --on-unit-inactive --on-calendar --timer-property --path-property --socket-property --expand-environment
+    """.split()),
+}
+CARRIERS = {"ssh", "su", "docker", "podman", "kubectl", *SYSTEM_VALUES}
+
+
+def after_options(args, i, values, long_options=None):
+    """Find the first positional argument, optionally saving long options."""
+    while i < len(args):
+        opt = args[i]
+        if opt == "--":
+            return i + 1
+        if not opt.startswith("-") or opt == "-":
+            break
+        i += 1
+        if opt.startswith("--"):
+            name, _, value = opt.partition("=")
+            if opt in values and i < len(args):
+                value = args[i]
+                i += 1
+            if long_options is not None:
+                long_options[name] = value
+        else:
+            for pos, flag in enumerate(opt[1:], 2):
+                if "-" + flag in values:
+                    if pos == len(opt):
+                        i += 1
+                    break
+    return i
+
+
+def carried_command(base, args):
+    """Return shell source, an argv list, or None for a non-carrier subcommand."""
+    if base == "ssh":
+        host = after_options(args, 0, SSH_VALUES)
+        start = after_options(args, host + 1, SSH_VALUES)
+        # OpenSSH joins even separately quoted trailing words with spaces.
+        return " ".join(args[start:])
+    if base == "su":
+        for i, opt in enumerate(args):
+            if opt == "--":
+                break
+            if opt.startswith(("--command=", "--session-command=")):
+                return opt.partition("=")[2]
+            short = re.fullmatch(r"-[lmpP]*c(.*)", opt, re.S)
+            if short and short[1]:
+                return short[1]
+            if opt in ("--command", "--session-command") or short:
+                return args[i + 1] if i + 1 < len(args) else ""
+        return None
+    if base in ("docker", "podman"):
+        i = after_options(args, 0, CONTAINER_GLOBALS)
+        if args[i:i + 1] == ["compose"]:
+            i = after_options(args, i + 1, COMPOSE_VALUES)
+        elif args[i:i + 1] == ["container"]:
+            i += 1
+        if i >= len(args) or args[i] not in ("exec", "run"):
+            return None
+        options = {}
+        target = after_options(args, i + 1, CONTAINER_VALUES, options)
+        command = args[target + 1:]
+        if command and options.get("--entrypoint"):
+            return [options["--entrypoint"], *command]
+        return command
+    if base == "kubectl":
+        i = after_options(args, 0, KUBECTL_VALUES)
+        if args[i:i + 1] == ["exec"] and "--" in args[i + 1:]:
+            return args[args.index("--", i + 1) + 1:]
+        return None
+    i = after_options(args, 0, SYSTEM_VALUES[base])
+    return args[i + 1:] if base == "chroot" else args[i:]
+
+
 SHELL_KEYWORDS = {"if", "then", "else", "elif", "while", "until", "do", "!", "{", "}"}
 SHELLS = {"sh", "bash", "dash", "zsh", "ksh"}
 SEPARATORS = set(";&|()\n")
-HEREDOC = re.compile(r"<<-?[ \t]*(['\"]?)(\w+)\1([^\n]*)\n.*?\n[ \t]*\2[ \t]*(?=\n|$)", re.S)
-# Programs whose heredoc body is code: a shell body holds commands, and any of
-# these can read a file, so their bodies are kept for the credential check.
+HEREDOC = re.compile(r"(?<!<)<<-?[ \t]*(['\"]?)(\w+)\1([^\n]*)\n(.*?)^[ \t]*\2[ \t]*$", re.S | re.M)
+# Shell heredocs hold commands. For Python, inspect the AST instead.
 HEREDOC_SHELL = re.compile(r"(^|[\s;&|(/])((ba|z|da|k)?sh|ssh|eval|source)(\s|$)")
+PYTHON = re.compile(r"python[\d.]*")
 HEREDOC_CODE = re.compile(r"(^|[\s;&|(/])((ba|z|da|k)?sh|ssh|eval|source|python[\d.]*|perl|ruby|node|php|"
                           r"psql|mysql|sqlite3|redis-cli|mongosh|kubectl|docker|podman|xargs)(\s|$)")
 
 
-def strip_heredocs(command, keep):
-    """Drop heredoc bodies (data), except where *keep* matches the command that reads them."""
+# A single quote inside double quotes is literal. Each $(...) has its own
+# quote state. Only extract the outermost payloads here, then parse recursively.
+SPECIAL = re.compile(r"""\\.|['"`()]|\$\(|(?:^|(?<=[\s;&|()]))#""")
+BACKTICK = re.compile(r"`((?:[^`\\]|\\.)*)`", re.S)
+
+
+def extract_substitutions(text, payloads, heredoc=False):
+    pieces = []
+    start = pos = 0
+    quote = ""
+    stack = []
+    while match := SPECIAL.search(text, pos):
+        pos = match.end()
+        token = match.group()
+        if quote == "'":
+            if token.endswith("'"):
+                quote = ""
+            continue
+        if token.startswith("\\"):
+            continue
+        literal_body = heredoc and not stack
+        if token == "#" and not quote and not literal_body:
+            end = text.find("\n", pos)
+            pos = end if end >= 0 else len(text)
+            if not stack:
+                pieces.append(text[start:match.start()])
+                start = pos
+        elif token == "`":
+            tick = BACKTICK.match(text, match.start())
+            if tick:
+                pos = tick.end()
+                if not stack:
+                    payloads.append(tick[1].replace("\\`", "`"))
+                    pieces.extend((text[start:match.start()], "$_"))
+                    start = pos
+        elif token == "$(" or (stack and token == "(" and not quote):
+            stack.append((match.start(), quote))
+            quote = ""
+        elif token == ")" and stack and not quote:
+            opening, quote = stack.pop()
+            if not stack:
+                payloads.append(text[opening + 2:match.start()])
+                pieces.extend((text[start:opening], "$_"))
+                start = pos
+        elif not literal_body and token in "'\"" and (not quote or token == quote):
+            quote = "" if quote else token
+    return "".join(pieces + [text[start:]])
+
+
+def strip_heredocs(command, payloads, depth):
+    """Keep shell scripts, parse literal Python calls, and skip plain data."""
     def sub(m):
         head = m.string[m.string.rfind("\n", 0, m.start()) + 1:m.start()]
-        return m.group(0) if keep.search(head) else "<<" + m.group(2) + m.group(3)
+        consumers = head + " " + m.group(3)
+        if HEREDOC_SHELL.search(consumers):
+            return m.group(0)
+        body = m.group(4)
+        if m.group().startswith("<<-"):
+            body = re.sub(r"^\t+", "", body, flags=re.M)
+        if not m.group(1):
+            body = extract_substitutions(body, payloads, heredoc=True)
+        if re.search(r"\bpython[\d.]*\b", consumers):
+            for words, start, _ in _segments(consumers, depth + 1):
+                if PYTHON.fullmatch(os.path.basename(words[start])) and all(
+                        a.startswith("-") and a not in ("-c", "-m") for a in words[start + 1:]):
+                    payloads.extend(inline_commands("python", ["-c", body]))
+        return "<<" + m.group(2) + m.group(3)
     return HEREDOC.sub(sub, command)
 
 
-class _KeepNewline(io.StringIO):
-    """shlex drops a comment with readline(); leave its newline as a separator."""
+# Match whole shell words before quote removal, so literal '<', braces and
+# here-strings cannot be mistaken for file inputs.
+SHELL_TOKEN = re.compile(
+    r"""(?:[^ \t\r\n;&|()<>'"\\]+|'[^']*'|"(?:[^"\\]|\\.)*"|\\.)+"""
+    r"""|<<<|<<-?|<>|[<>]&|>>?|<|[;&|()\n]"""
+)
+BRACES = re.compile(r"([^{}$]*)\{([^{}]*)\}([^{}]*)")
+# NUL cannot occur in a shell argument. Keep literal stdin separate from
+# filenames through quote removal until we know which program consumes it.
+HERE_STRING = "\0<<<"
 
-    def readline(self, size=-1):
-        start, text = self.tell(), self.getvalue()
-        end = text.find("\n", start)
-        end = len(text) if end < 0 else end
-        self.seek(end)
-        return text[start:end]
+
+def file_syntax(text, inputs):
+    pieces = []
+    start = 0
+    redirect = None
+    conditional = False
+    for match in SHELL_TOKEN.finditer(text):
+        word = match.group()
+        if word in ("[[", "]]", ";", "\n"):
+            conditional = word == "[["
+        if conditional:
+            continue
+        if word[0] in "<>":
+            redirect = match
+            continue
+        if redirect:
+            op = redirect.group()
+            if word not in SEPARATORS:
+                if op in ("<", "<>"):
+                    inputs.extend(_split_words(word))
+                replacement = " " + HERE_STRING + word + " " if op == "<<<" else " "
+                pieces.extend((text[start:redirect.start()], replacement))
+                start = match.end()
+            redirect = None
+        elif "{" in word and (brace := BRACES.fullmatch(word)) and not re.search(r"""['"\\]""", word):
+            # One unquoted list, without evaluating ranges or Cartesian products.
+            before, choices, after = brace.groups()
+            if "," in choices and (len(before) + len(after)) * (choices.count(",") + 1) <= 65536:
+                pieces.append(text[start:match.start()])
+                pieces.append(" ".join(before + item + after for item in choices.split(",")))
+                start = match.end()
+    return "".join(pieces + [text[start:]])
 
 
-def _words(command):
+PLAIN_WORD = re.compile(
+    r"""[;&|()\n]+|[^ \t\r;&|()\n'"]+|"""
+    r"""(?<![^ \t\r;&|()\n])(?:'[^']*'|"[^"]*")(?![^ \t\r;&|()\n])|['"]"""
+)
+
+
+def _split_words(text):
     """Split shell text into words and separator tokens (; & | ( ) newline)."""
-    text = strip_heredocs(command.replace("\r\n", "\n").replace("\\\n", ""), HEREDOC_SHELL)
+    # Avoid quadratic shlex concatenation on long arguments. Leave escapes,
+    # partial quotes and adjacent quoted fragments to the normal lexer.
+    if len(text) > 4096 and "\\" not in text:
+        words = PLAIN_WORD.findall(text)
+        if "'" not in words and '"' not in words:
+            return [w[1:-1] if w[0] in "'\"" else w for w in words]
     try:
-        lex = shlex.shlex(_KeepNewline(text), posix=True, punctuation_chars=";&|()\n")
+        lex = shlex.shlex(text, posix=True, punctuation_chars=";&|()\n")
         lex.whitespace = " \t\r"
         lex.whitespace_split = True
-        lex.commenters = "#"
+        lex.commenters = ""
         return list(lex)
     except ValueError:
         # Unbalanced quotes: fall back to a plain split so later lines still count.
         return re.findall(r"[;&|()\n]+|[^\s;&|()]+", text)
 
 
+MAX_DEPTH = 5
+
+
 @functools.lru_cache(maxsize=32)
 def _segments(command, depth=0):
-    """Return (words, start) for every simple command in *command*.
+    """Return (words, start, carried_text) for each command in *command*.
 
     words[start:] is the command itself; words[:start] are the wrappers,
-    options and assignments in front of it.
+    options and assignments in front of it. For carriers, keep both the
+    outer command and its payload text for Markdown rules. The payload
+    itself is parsed into separate segments. Represent file inputs separately
+    as ("<", path), even when the redirection belongs to a compound command.
     """
     out = []
-    if depth > 5:
+    if depth > MAX_DEPTH:
         return tuple(out)
-    chunks, chunk = [], []
-    for word in _words(command):
-        if word and set(word) <= SEPARATORS:
-            if chunk:
-                chunks.append(chunk)
-                chunk = []
+    chunks, chunk, stdin = [], [], None
+    payloads, inputs = [], []
+    text = strip_heredocs(command.replace("\r\n", "\n").replace("\\\n", ""), payloads, depth)
+    if "#" in text or "$(" in text or "`" in text:
+        text = extract_substitutions(text, payloads)
+    if "<" in text or ">" in text or "{" in text:
+        text = file_syntax(text, inputs)
+    for path in inputs:
+        out.append((("<", path), 0, None))
+    for payload in payloads:
+        out += _segments(payload, depth + 1)
+    for word in _split_words(text):
+        if word.startswith(HERE_STRING):
+            stdin = word[len(HERE_STRING):]
+        elif word and set(word) <= SEPARATORS:
+            if chunk or stdin is not None:
+                chunks.append((chunk, word, stdin))
+                chunk, stdin = [], None
         else:
             chunk.append(word)
     if chunk:
-        chunks.append(chunk)
-    for argv in chunks:
+        chunks.append((chunk, "", stdin))
+    for index, (argv, _, stdin) in enumerate(chunks):
         i = 0
+        wrapper = None
+        level = depth
         while i < len(argv):
             word = argv[i]
             base = os.path.basename(word)
-            if (base in WRAPPERS or word in SHELL_KEYWORDS or (word.startswith("-") and word != "-")
+            if base in WRAPPERS:
+                wrapper = base
+                i += 1
+                continue
+            if word in WRAPPER_VALUES.get(wrapper, ()):
+                i += 2
+                continue
+            if (word in SHELL_KEYWORDS or (word.startswith("-") and word != "-")
                     or re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", word) or re.fullmatch(r"\d+(\.\d+)?[smhd]?", word)):
                 i += 1
                 continue
+            if base in CARRIERS:
+                payload = carried_command(base, argv[i + 1:])
+                if payload is not None:
+                    # Keep the outer command for policies such as privileged
+                    # containers and production kubectl exec. Only SSH and su
+                    # introduce shell syntax. Other programs pass argv intact.
+                    carried_text = payload if isinstance(payload, str) else shlex.join(payload)
+                    out.append((tuple(argv), i, carried_text))
+                    if not payload or level >= MAX_DEPTH:
+                        break
+                    if isinstance(payload, str):
+                        out += _segments(payload, level + 1)
+                        break
+                    argv, i, wrapper = payload, 0, None
+                    level += 1
+                    continue
             if base in SHELLS:
+                reads_stdin = argv[i + 1:i + 2] in ([], ["-s"], ["-"])
+                if reads_stdin and stdin is not None:
+                    out += _segments(stdin, level + 1)
+                elif reads_stdin and index and chunks[index - 1][1].strip() == "|":
+                    source = chunks[index - 1][0]
+                    if source and os.path.basename(source[0]) == "echo":
+                        out += _segments(" ".join(source[1:]), level + 1)
+                    elif source and source[0] == "printf" and source[1:2] in (["%s"], ["%s\\n"]):
+                        out += _segments("\n".join(source[2:]), level + 1)
                 for j in range(i + 1, len(argv) - 1):
                     if re.fullmatch(r"-[a-zA-Z]*c[a-zA-Z]*", argv[j]):
-                        out += _segments(argv[j + 1], depth + 1)
+                        out += _segments(argv[j + 1], level + 1)
                         break
                 break
             if base == "eval":
-                out += _segments(" ".join(argv[i + 1:]), depth + 1)
+                out += _segments(" ".join(argv[i + 1:]), level + 1)
                 break
-            out.append((tuple(argv), i))
+            if base == "find":
+                j = i + 1
+                while j < len(argv):
+                    if argv[j] in ("-exec", "-execdir"):
+                        end = next((k for k in range(j + 1, len(argv)) if argv[k] in ("+", ";")), len(argv))
+                        out += _segments(shlex.join(argv[j + 1:end]), level + 1)
+                        j = end
+                    j += 1
+            if base == "node" or PYTHON.fullmatch(base):
+                for payload in inline_commands(base, argv[i + 1:]):
+                    out += _segments(payload, level + 1)
+            out.append((tuple(argv), i, None))
             break
     return tuple(out)
+
+
+def inline_commands(program, args):
+    """Extract literal API arguments only. Never import or run the supplied code."""
+    if program == "node":
+        if len(args) >= 2 and args[0] in ("-e", "--eval") and "child_process" in args[1]:
+            for m in re.finditer(r"""\b(?:exec|execSync)\s*\(\s*(['"])(.*?)\1""", args[1]):
+                yield m.group(2)
+        return
+    if "-c" not in args or args.index("-c") + 1 >= len(args):
+        return
+    import ast
+    try:
+        tree = ast.parse(args[args.index("-c") + 1])
+    except (SyntaxError, ValueError, RecursionError, OverflowError):
+        return
+    for call in ast.walk(tree):
+        if not isinstance(call, ast.Call) or not call.args:
+            continue
+        func, arg = call.func, call.args[0]
+        if isinstance(func, ast.Name) and func.id == "open" and isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+            mode = next((kw.value for kw in call.keywords if kw.arg == "mode"),
+                        call.args[1] if len(call.args) > 1 else None)
+            if not (isinstance(mode, ast.Constant) and isinstance(mode.value, str)
+                    and mode.value.startswith(("w", "a", "x")) and "+" not in mode.value):
+                yield shlex.join(["cat", arg.value])
+        if not isinstance(func, ast.Attribute) or not isinstance(func.value, ast.Name):
+            continue
+        if func.value.id == "os" and func.attr in ("system", "popen"):
+            if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+                yield arg.value
+        if func.value.id == "subprocess" and func.attr in ("run", "call", "check_call", "check_output", "Popen"):
+            if isinstance(arg, (ast.List, ast.Tuple)) and all(isinstance(a, ast.Constant) and isinstance(a.value, str) for a in arg.elts):
+                yield shlex.join(a.value for a in arg.elts)
+            elif isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+                yield arg.value
 
 
 def simple_commands(command):
@@ -155,8 +474,10 @@ def simple_commands(command):
     as env, sudo, time and timeout and shell keywords are skipped, and the
     payload of sh/bash -c (including -lc) and eval is parsed the same way.
     """
-    for words, start in _segments(command):
-        yield list(words[start:])
+    for words, start, carried_text in _segments(command):
+        # Check the actual reader, not a wrapper containing e.g. a grep pattern.
+        if carried_text is None:
+            yield list(words[start:])
 
 
 def git_actions(command):
@@ -198,35 +519,107 @@ def rm_broad(command):
     return False
 
 
+def tar_inputs(args):
+    """In create mode, the archive is an output and the members are inputs."""
+    create = False
+    files = []
+    options = True
+    words = iter(args)
+    for i, word in enumerate(words):
+        if options and word == "--":
+            options = False
+        elif options and word.startswith("--"):
+            create |= word == "--create"
+            if word in ("--file", "--directory", "--exclude"):
+                next(words, None)
+        elif options and (word.startswith("-") or i == 0):
+            flags = word.lstrip("-")
+            create |= "c" in (flags.partition("f")[0] if word.startswith("-") else flags)
+            if flags.endswith(("f", "C")) or (i == 0 and "f" in flags and not word.startswith("-")):
+                next(words, None)
+        else:
+            files.append(word)
+    return files if create else []
+
+
 def secret_read(command):
     """True when a credential path appears next to a reader such as cat or grep.
 
     .env.example-style names and the search pattern of grep/rg do not count.
     """
-    if not SECRET_READERS.search(command):
-        return False
-    text = ENV_EXAMPLE.sub(" ", strip_heredocs(command, HEREDOC_CODE))
     for argv in simple_commands(command):
-        if os.path.basename(argv[0]) not in GREP_TOOLS:
-            continue
+        base = os.path.basename(argv[0])
         args = argv[1:]
-        if any(a in ("-e", "-f", "--regexp", "--file") or a.startswith(("--regexp=", "--file="))
-               or re.fullmatch(r"-[a-zA-Z]*[ef]", a) for a in args):
-            continue
-        pattern = next((a for k, a in enumerate(args) if not a.startswith("-") or (k and args[k - 1] == "--")), None)
-        if pattern and SECRET_PATH.search(" " + pattern):
-            text = text.replace(pattern, " ", 1)
-    return bool(SECRET_PATH.search(text))
+        if base in GREP_TOOLS:
+            # -e supplies a pattern, -f supplies a file. Otherwise the first
+            # positional argument is the pattern and all following ones are files.
+            explicit = False
+            for k, a in enumerate(args):
+                if a == "--":
+                    break
+                if a in ("-e", "--regexp") or re.fullmatch(r"-[a-zA-Z]+e", a):
+                    if k + 1 < len(args):
+                        args[k + 1] = ""
+                    explicit = True
+                elif a.startswith(("--regexp=", "-e")):
+                    args[k] = ""
+                    explicit = True
+                elif a.startswith(("-f", "--file=")) or a == "--file" or re.fullmatch(r"-[a-zA-Z]+f", a):
+                    explicit = True
+            if not explicit:
+                for k, a in enumerate(args):
+                    if (k and args[k - 1] == "--") or not a.startswith("-"):
+                        args[k] = ""
+                        break
+        elif base in ("source", "."):
+            args = args[1:2] if args[:1] == ["--"] else args[:1]
+        elif base == "tar":
+            args = tar_inputs(args)
+        elif base == "dd":
+            args = [a[3:] for a in args if a.startswith("if=")]
+        elif base == "zip":
+            # The first positional argument is the destination archive.
+            args = [a for a in args if a == "-" or not a.startswith("-")][1:]
+        elif base not in ("<", "gzip", "bzip2", "xz", "zcat", "wc") and not SECRET_READERS.fullmatch(base):
+            if not HEREDOC_CODE.match(base) or not SECRET_READERS.search(" ".join(args)):
+                continue
+        if any(SECRET_PATH.search(" " + ENV_EXAMPLE.sub(" ", a)) for a in args):
+            return True
+    # Other interpreters still use the reader/path heuristic for code bodies.
+    if "<<" in command:
+        for m in HEREDOC.finditer(command):
+            head = command[command.rfind("\n", 0, m.start()) + 1:m.start()] + " " + m.group(3)
+            if (HEREDOC_CODE.search(head) and not HEREDOC_SHELL.search(head)
+                    and not re.search(r"\bpython[\d.]*\b", head)
+                    and SECRET_READERS.search(m.group(4))
+                    and SECRET_PATH.search(ENV_EXAMPLE.sub(" ", m.group(4)))):
+                return True
+    return False
 
 
 def git_rule(command):
     for action, args in git_actions(command):
+        if args and args[0] in ("-h", "--help"):
+            continue
         if action == "push":
-            return "force-push" if any(a in ("--force", "-f", "--force-with-lease") for a in args) else "push"
+            force = any(a in ("--force", "--force-with-lease") or a.startswith(("--force-with-lease=", "+"))
+                        or re.fullmatch(r"-[a-zA-Z]*f[a-zA-Z]*", a) for a in args)
+            return "force-push" if force else "push"
         if action == "reset" and "--hard" in args:
             return "reset-hard"
-        if action == "clean" and any(re.fullmatch(r"-[a-zA-Z]*f[a-zA-Z]*", a) for a in args):
-            return "reset-hard"
+        if action == "clean":
+            force = preview = False
+            opts = iter(args)
+            for opt in opts:
+                if opt == "--":
+                    break
+                short = opt[1:].partition("e")[0] if opt.startswith("-") and not opt.startswith("--") else ""
+                force |= opt == "--force" or "f" in short
+                preview |= opt == "--dry-run" or "n" in short
+                if opt in ("--exclude", "-" + short + "e"):
+                    next(opts, None)
+            if force and not preview:
+                return "reset-hard"
         if action == "checkout" and "--" in args and any(a in (".", ".\\") for a in args[args.index("--") + 1:]):
             return "reset-hard"
     return None
@@ -265,14 +658,16 @@ def decide_builtin(event):
             return "ask", git_rule_id, f"External or irreversible action ({git_rule_id}) requires explicit approval."
         if rm_broad(cmd):
             return "ask", "rm-broad", "External or irreversible action (rm-broad) requires explicit approval."
-        for rid, rx in BASH_ASK:
-            if rx.search(cmd):
-                return "ask", rid, f"External or irreversible action ({rid}) requires explicit approval."
+        for argv in simple_commands(cmd):
+            text = " ".join([os.path.basename(argv[0]), *argv[1:]])
+            for rid, rx in BASH_ASK:
+                if rx.match(text):
+                    return "ask", rid, f"External or irreversible action ({rid}) requires explicit approval."
         return None
 
     if tool in ("Read", "Edit", "Write", "NotebookEdit"):
         path = inp.get("file_path", "") or inp.get("notebook_path", "")
-        if SECRET_PATH.search(" " + path) and not ENV_EXAMPLE.search(path):
+        if SECRET_PATH.search(" " + ENV_EXAMPLE.sub(" ", path)):
             return "deny", "sir", "A credential file cannot be accessed by the hook caller."
         if tool in ("Write", "Edit"):
             text = inp.get("content", "") + inp.get("new_string", "")
@@ -303,7 +698,7 @@ def load_rules(path=None, broken=None):
     try:
         with open(path or RULES_MD, encoding="utf-8") as f:
             lines = f.read().splitlines()
-    except OSError as exc:
+    except (OSError, UnicodeError) as exc:
         broken.append({"id": "?", "olay": "all", "reason": f"cannot read rules file: {exc}"})
         return rules
 
@@ -320,7 +715,7 @@ def load_rules(path=None, broken=None):
         else:
             try:
                 r["rx"] = re.compile(r["desen"], re.I)
-            except re.error as exc:
+            except (re.error, OverflowError, RecursionError) as exc:
                 reason = f"invalid regex: {exc}"
         if reason:
             broken.append({"id": r.get("id", "?"), "olay": r.get("olay"), "reason": reason})
@@ -355,8 +750,16 @@ def decide_rules(event, rules):
         # Match the raw text and each simple command on its own, so options,
         # wrappers, new lines and sh -c payloads cannot hide a command.
         kind, texts = "bash", [cmd]
-        for words, start in _segments(cmd):
-            texts += [shlex.join(words), shlex.join(words[start:])]
+        for words, start, carried_text in _segments(cmd):
+            texts.append(shlex.join(words))
+            if carried_text:
+                texts.append(carried_text)
+            if start:
+                texts.append(shlex.join(words[start:]))
+            name = os.path.basename(words[start])
+            if name and name != words[start]:
+                texts.append(shlex.join([name, *words[start + 1:]]))
+        texts = list(dict.fromkeys(texts))
     elif tool in ("Read", "Edit", "Write", "NotebookEdit", "MultiEdit"):
         kind = "file"
         texts = [" ".join(str(inp.get(k, "")) for k in ("file_path", "notebook_path", "content", "new_string"))]
@@ -378,6 +781,16 @@ def decide_rules(event, rules):
 
 def decide(event, rules=None, broken=None):
     """Built-in floor first; md rules can only add stricter outcomes."""
+    if not isinstance(event, dict) or not isinstance(event.get("tool_name", ""), str):
+        return None
+    inp = event.get("tool_input") or {}
+    if not isinstance(inp, dict):
+        return None
+    if event.get("tool_name") in ("Read", "Edit", "Write", "NotebookEdit", "MultiEdit"):
+        # Ignore malformed fields individually so a valid protected path still counts.
+        fields = ("file_path", "notebook_path", "content", "new_string")
+        if any(not isinstance(inp.get(k, ""), str) for k in fields):
+            event = dict(event, tool_input={k: v for k, v in inp.items() if isinstance(v, str)})
     base = decide_builtin(event)
     if rules is None:
         if broken is None:
@@ -433,6 +846,11 @@ def load_audit():
 
 
 def main():
+    if sys.argv[1:] in (["-h"], ["--help"]):
+        print("usage: bekci [--check [PATH] | audit [--days N] [--card PATH.svg] [--home DIR]]\n"
+              "With no arguments, read a PreToolUse JSON event from stdin.\n"
+              "--check validates Markdown rules. audit replays local history (default 7 days).")
+        return 0
     if len(sys.argv) >= 2 and sys.argv[1] == "audit":
         return load_audit().main(sys.modules[__name__], sys.argv[2:])
     if len(sys.argv) >= 2 and sys.argv[1] == "--check":
@@ -444,7 +862,7 @@ def main():
         return 1 if broken else 0
     try:
         event = json.load(sys.stdin)
-    except (ValueError, OSError):
+    except (ValueError, OSError, RecursionError):
         return 0
     result = decide(event)
     if not result:

@@ -20,9 +20,9 @@ Works with: Claude Code and Codex `PreToolUse` hooks, `uvx bekci-guard` or `pip 
 | **How** | `audit` reads your allow rules and settings and replays the last N days of session history through the rules. The hook is a `PreToolUse` command that returns allow, ask or deny before each tool call. |
 | **Why this way** | Standard library only, read-only audit, fail-closed rules. See [Why this way](#why-this-way). |
 | **Cost** | $0. Runs locally on CPU, no dependencies, no network, no account. |
-| **Tests** | 316 checks pass on Python 3.12 (`test_bekci` 76, `test_audit` 35, `test_devops` 131, `test_shell` 74), run 24 Dec 2026. CI runs them on Python 3.10, 3.11 and 3.15. |
+| **Tests** | 950 checks pass on Python 3.12.3 (`test_bekci` 89, `test_audit` 35, `test_devops` 131, `test_shell` 695), run 31 Dec 2026. CI runs all four files on Python 3.11 and 3.15. The Python 3.10 job skips the audit tests. |
 | **Security** | `audit` only reads; the SVG card (`--card`) is the only file it writes, and it holds integers only. The hook log stores tool and rule IDs, not command text. Neither part opens a network connection. |
-| **Limits** | A pattern guard, not a shell interpreter: commands built at run time (variables, `$(...)`, scripts on disk) are not seen. Replay applies today's rules to past calls. |
+| **Limits** | Bekci checks literal commands. It cannot resolve variables, command output or scripts on disk. Replay applies today's rules to past calls. |
 
 ```sh
 uvx bekci-guard audit --card bekci-card.svg   # from PyPI
@@ -166,9 +166,9 @@ What `audit` reads:
   `~/.claude/projects/**/*.jsonl` (subagents included) and
   `~/.codex/sessions/**/*.jsonl`, run through Bekci's built-in rules and your
   Markdown rules. The terminal also shows the count per rule.
-- **Setup**: whether a `PreToolUse` hook is installed for each tool, and MCP
+- **Setup**: whether each tool has a nonempty `PreToolUse` entry, and MCP
   servers launched through `npx`, `uvx`, `bunx` or `docker` without a pinned
-  version.
+  version. The hook count does not verify which program runs or whether it works.
 
 Options: `--days N` (default 7), `--card PATH` (the only file it writes),
 `--home DIR` (audit another home directory). It never writes the decision
@@ -206,7 +206,8 @@ event type (or all event types when `olay` is invalid). Codex converts that
 
 ## Install
 
-Clone or copy this directory to a stable location. Configure `BEKCI_LOG` and
+For the hook examples below, clone or copy this directory to a stable location.
+Keep both Markdown files and both Python modules together. Configure `BEKCI_LOG` and
 `BEKCI_KURALLAR` if you want the log and rules stored elsewhere. By default,
 the hook uses `bekci.log` and `bekci-kurallar.md` plus `bekci-devops.md` beside `bekci.py`.
 
@@ -258,7 +259,9 @@ selected by your Codex setup). Replace `/path/to/bekci` with the install path:
 
 The hook reads event JSON from standard input and writes a decision JSON to
 standard output. Codex has no approval prompt for this hook, so `ask` decisions
-are converted to `deny`.
+are converted to `deny`. Invalid JSON or an invalid event structure can leave a call
+without a decision. The hook exits 0 in that case. Run `python3 -I bekci.py --help`
+for usage without reading stdin.
 
 ## Additional rule format
 
@@ -298,16 +301,27 @@ denied. It is on by default together with `bekci-kurallar.md`. If you set
 export BEKCI_KURALLAR=/path/to/bekci/bekci-kurallar.md:/path/to/bekci/bekci-devops.md
 ```
 
-A tool name only counts at the start of a command, so mentions in messages
-are ignored. On 7 days of my own history (about 7,600 shell commands) the pack
-flagged 3 commands; all three were quoted text, not real runs. Regex rules
-cannot tell every quote from a command.
+Tool-specific patterns match the start of a command, including commands
+inside common wrappers. The database rule also scans raw text for SQL and
+Redis operations. Quoted examples can still trigger a rule.
+
+Bekci checks the command carried by `ssh`, Docker and Podman `exec` and `run`,
+`docker compose exec/run`, `kubectl exec … --`, `su -c`, `nsenter`, `chroot`
+and `systemd-run`. SSH joins the words after the host into shell text.
+Container and namespace tools preserve argument boundaries. The outer
+command still counts for rules such as privileged containers and production
+Kubernetes sessions. A plain login or an image name alone adds no alert.
+
+Bekci checks some literal arguments in Python and Node inline code, Python
+heredocs, backticks, nested `$(...)` and shell input from echo, printf or a heredoc.
+It does not evaluate code. Dynamic arguments and complex shell syntax can
+escape detection. A Git push dry run can contact a remote and still asks.
 
 ## Package
 
-The `bekci-guard` package on PyPI has no dependencies and installs the
+The `bekci-guard` package declares no runtime dependencies and installs the
 `bekci` and `bekci-guard` commands with both rule files. To run the audit
-without installing anything (Python 3.10+; reading Codex TOML settings needs
+in a temporary tool environment (Python 3.10+; reading Codex TOML settings needs
 3.11+):
 
 ```sh
@@ -332,6 +346,13 @@ python3 -I test_devops.py
 python3 -I test_shell.py
 ```
 
+The shell tests classify strings without executing them. They include 157
+credential reads, 90 harmless file cases, 145 operations through wrappers,
+112 harmless wrapper or transfer cases and four custom rule checks.
+To verify the recorded decisions against a trusted local checkout of
+`83907c5` with both original Markdown rule files next to `bekci.py`, run
+`python3 -I test_shell.py --baseline /path/to/old/bekci.py`.
+
 ## Configuration
 
 - `BEKCI_KURALLAR`: additional Markdown rules files, separated by `:`
@@ -339,6 +360,19 @@ python3 -I test_shell.py
   not command content
 
 ## Changes
+
+### 0.1.2 (unreleased)
+
+Security fix. Commands that 0.1.1 let through without a decision are now
+parsed and judged like any other command:
+
+- inside substitutions, pipes, heredocs and inline interpreter code
+- behind `env -u X`, `command`, `xargs` and similar wrappers
+- carried to another machine or container: `ssh host 'git push'`,
+  `docker exec c sh -c '...'`, `kubectl exec`, `su -c`
+
+Nested parsing stops at five levels. Quoted text that only mentions a command
+raises fewer false alarms than before.
 
 ### 0.1.1 (9 Dec 2026)
 
@@ -361,7 +395,7 @@ passed without a decision:
 
 Bekci now splits a command into simple commands (newline, `;`, `&&`, `||`,
 `|`, `&`, subshells), skips wrappers and shell keywords, parses the payload of
-`sh -c`, `bash -lc` and `eval` the same way, and ignores heredoc bodies.
+`sh -c`, `bash -lc` and `eval` the same way, and skips plain heredoc data.
 Built-in rules check each simple command; Markdown rules are matched against
 the raw text and against each simple command, and the strictest decision wins.
 `grep -qx .env .gitignore` is no longer denied: a grep/rg search pattern is not

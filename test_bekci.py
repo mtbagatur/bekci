@@ -130,6 +130,36 @@ extra += [
     (run(push) == "ask", "claude push stays ask"),
     (run(dict(push, turn_id="t1")) == "deny", "codex push ask->deny"),
 ]
+cli = [sys.executable, "-I", os.path.join(os.path.dirname(__file__), "bekci.py")]
+for name, raw in {
+    "bad_json": b"{",
+    "bad_utf8": b"\xff",
+    "deep_json": b"[" * 5000 + b"]" * 5000,
+    "null_event": b"null",
+    "bad_tool": b'{"tool_name":[]}',
+    "bad_input": b'{"tool_name":"Bash","tool_input":"x"}',
+    "bad_path": b'{"tool_name":"Read","tool_input":{"file_path":4}}',
+    "null_content": b'{"tool_name":"Write","tool_input":{"content":null}}',
+}.items():
+    result = subprocess.run(cli, input=raw, capture_output=True)
+    extra.append((result.returncode == 0 and not result.stdout and not result.stderr, name))
+for name, raw in {
+    "rules_encoding": b"\xff",
+    "rules_overflow": b"### bad\n- olay: bash\n- karar: ask\n- desen: a{99999999999999}",
+    "rules_depth": b"### bad\n- olay: bash\n- karar: ask\n- desen: " + b"(" * 700 + b")" * 700,
+}.items():
+    with tempfile.NamedTemporaryFile() as f:
+        f.write(raw)
+        f.flush()
+        issues = []
+        try:
+            decision = bekci.decide(B("ls"), bekci.load_rules(f.name, issues), issues)
+        except (UnicodeError, OverflowError, RecursionError):
+            decision = None
+        extra.append((decision is not None and decision[0] == "ask", name))
+for name, args in [("hook_help", []), ("audit_help", ["audit"])]:
+    result = subprocess.run(cli + args + ["--help"], input=b"", capture_output=True)
+    extra.append((result.returncode == 0 and b"usage:" in result.stdout, name))
 for ok, name in extra:
     if not ok:
         fail += 1
@@ -150,7 +180,7 @@ total = len(CASES) + len(extra)
 print(f"{total - fail}/{total} ok")
 def test_bekci_cases():
     assert fail == 0
-    assert total == 76
+    assert total == 89
 
 
 if __name__ == "__main__":

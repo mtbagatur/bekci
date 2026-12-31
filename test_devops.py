@@ -92,12 +92,14 @@ check(len(ids) == 25, "25 rules: %d" % len(ids))
 check(sorted(ids) == sorted(CASES), "every rule has tests: %s" % (set(ids) ^ set(CASES)))
 by_id = {r["id"]: r for r in rules}
 for rid, (caught, alone) in CASES.items():
-    rx = by_id[rid]["rx"] if rid in by_id else None
+    # Match each rule in isolation, including the hook's shell normalization.
+    rule = by_id[rid]
     for cmd in caught:
-        got = bekci.decide_rules({"tool_name": "Bash", "tool_input": {"command": cmd}}, rules)
-        check(rx is not None and rx.search(cmd) and got is not None, "%s should catch %r" % (rid, cmd))
+        got = bekci.decide_rules({"tool_name": "Bash", "tool_input": {"command": cmd}}, [rule])
+        check(got and got[:2] == (rule["karar"], rid), "%s should catch %r" % (rid, cmd))
     for cmd in alone:
-        check(rx is not None and not rx.search(cmd), "%s should leave %r alone" % (rid, cmd))
+        got = bekci.decide_rules({"tool_name": "Bash", "tool_input": {"command": cmd}}, [rule])
+        check(got is None, "%s should leave %r alone" % (rid, cmd))
 
 # Loading several files with os.pathsep keeps both packs; a missing file fails closed.
 base = os.path.join(HERE, "bekci-kurallar.md")

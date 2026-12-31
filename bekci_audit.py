@@ -553,6 +553,9 @@ USAGE = "usage: bekci.py audit [--days N] [--card PATH.svg] [--home DIR]\n"
 
 
 def main(core, argv):
+    if argv in (["-h"], ["--help"]):
+        sys.stdout.write(USAGE)
+        return 0
     days, card, home = 7, None, os.path.expanduser("~")
     i = 0
     while i < len(argv):

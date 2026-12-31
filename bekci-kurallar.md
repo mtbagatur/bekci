@@ -11,7 +11,7 @@ Each rule starts with `### <id>` and contains:
 - `mesaj`: the explanation shown to the user
 - `kapalı`: optional; disables the rule
 
-Malformed rules are skipped and logged. Set `BEKCI_KURALLAR` to select a
+Malformed active rules trigger an approval request and are logged. Set `BEKCI_KURALLAR` to select a
 different rules file.
 
 ### ask-sudo
@@ -29,7 +29,7 @@ different rules file.
 ### ask-download-and-run
 - olay: bash
 - karar: ask
-- desen: `\b(curl|wget)\b[^|]*\|\s*(sudo\s+)?(ba|z)?sh\b`
+- desen: `\b(curl|wget)\b[^|]*\|\s*(?:(?:/[\w./-]+/)?(?:sudo|env)\s+)*(?:/[\w./-]+/)?(ba|z|da|k)?sh\b`
 - mesaj: Review downloaded scripts before executing them.
 
 ### ask-global-settings
